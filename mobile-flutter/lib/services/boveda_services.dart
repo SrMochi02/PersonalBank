@@ -1,0 +1,943 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../core/models.dart';
+import '../data/local_db.dart';
+
+/// Servicios 100% offline-first (SQLite en Android) + Sincronización LAN con Java 21 Desktop.
+class BovedaRepository {
+  String deviceId = 'android-init';
+  bool _initialized = false;
+  String deviceName = 'Android PersonalBank';
+  String peerUrl = '';
+  String pairingToken = '';
+  String lastSyncHlc = '';
+  String lastSyncAt = '';
+
+  Future<void> init() async {
+    if (_initialized) return;
+    final prefs = await SharedPreferences.getInstance();
+    var id = prefs.getString('device_id');
+    if (id == null || id.isEmpty) {
+      final rnd = Random.secure().nextInt(0x7FFFFFFF).toRadixString(16).padLeft(8, '0');
+      id = 'android-$rnd';
+      await prefs.setString('device_id', id);
+    }
+    deviceId = id;
+    peerUrl = prefs.getString('peer_url') ?? '';
+    pairingToken = prefs.getString('pairing_token') ?? '';
+    lastSyncHlc = prefs.getString('last_sync_hlc') ?? '';
+    lastSyncAt = prefs.getString('last_sync_at') ?? '';
+    await LocalDatabase.instance;
+    _initialized = true;
+  }
+
+  Future<void> saveLanConfig(String url, String pin) async {
+    final prefs = await SharedPreferences.getInstance();
+    peerUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    pairingToken = pin.trim();
+    await prefs.setString('peer_url', peerUrl);
+    await prefs.setString('pairing_token', pairingToken);
+  }
+
+  Future<void> _putAndTrack(Database db, String table, Map<String, Object?> row) async {
+    await db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'outbox',
+      {
+        'key': '$table:${row['id']}',
+        'table_name': table,
+        'record_id': row['id'],
+        'updated_hlc': row['updated_hlc'],
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ---------------- ONBOARDING Y PERFIL ----------------
+  Future<Map<String, Object?>?> getProfile() async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.query('profile', where: 'deleted_at IS NULL', orderBy: 'updated_hlc DESC', limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> updateProfileSalary({
+    required String cycleType,
+    required int monthlySalaryCents,
+    required int firstHalfSalaryCents,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final cur = await getProfile();
+    if (cur == null) return;
+    final copy = Map<String, Object?>.from(cur);
+    copy['cycle_type'] = cycleType;
+    copy['monthly_salary_cents'] = monthlySalaryCents < 0 ? 0 : monthlySalaryCents;
+    copy['first_half_salary_cents'] = firstHalfSalaryCents < 0 ? 0 : firstHalfSalaryCents;
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'profile', copy);
+  }
+
+  Future<void> saveOnboarding({
+    required String name,
+    required String cycleType,
+    required int cutoffDay,
+    required String anchorDate,
+    required int baseSalaryCents,
+    required int cashCents,
+    required int debitCents,
+    required int creditLimitCents,
+    required int creditDebtCents,
+    required int savingsCents,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final today = Ids.todayIso();
+
+    await _putAndTrack(db, 'profile', {
+      'id': BovedaConst.defaultProfileId,
+      'name': name.trim(),
+      'currency': 'USD',
+      'cycle_type': cycleType,
+      'cutoff_day': cutoffDay,
+      'anchor_date': anchorDate.isEmpty ? today : anchorDate,
+      'onboarding_completed': 1,
+      'monthly_salary_cents': cycleType == 'mensual' ? baseSalaryCents : 0,
+      'first_half_salary_cents': 0,
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+
+    final accs = [
+      (BovedaConst.accCashId, 'Efectivo', 'cash', cashCents, 0),
+      (BovedaConst.accDebitId, 'Débito Principal', 'debit', debitCents, 0),
+      (BovedaConst.accCreditId, 'Tarjeta de Crédito', 'credit', creditDebtCents, creditLimitCents),
+      (BovedaConst.accSavingsId, 'Ahorros', 'savings', savingsCents, 0),
+    ];
+    for (final a in accs) {
+      await _putAndTrack(db, 'accounts', {
+        'id': a.$1,
+        'name': a.$2,
+        'account_type': a.$3,
+        'opening_balance_cents': a.$4,
+        'credit_limit_cents': a.$5,
+        'is_default': 1,
+        'created_at': ts,
+        'updated_hlc': Ids.nextHlc(deviceId),
+        'device_id': deviceId,
+        'deleted_at': null,
+      });
+    }
+
+    await _putAndTrack(db, 'salary_history', {
+      'id': Ids.uuidV7(),
+      'amount_cents': baseSalaryCents,
+      'effective_from': today,
+      'note': 'Salario base inicial',
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+  }
+
+  // ---------------- CUENTAS Y LEDGER ----------------
+  Future<Map<String, dynamic>> getBalancesSummary() async {
+    final db = await LocalDatabase.instance;
+    final accs = await db.query('accounts', where: 'deleted_at IS NULL');
+    final txs = await db.query('transactions', where: 'deleted_at IS NULL');
+
+    final deltas = <String, List<int>>{};
+    for (final a in accs) {
+      deltas[a['id'] as String] = [0, 0, 0, 0]; // income, expense, tin, tout
+    }
+    for (final t in txs) {
+      final type = t['tx_type'] as String;
+      final acc = t['account_id'] as String;
+      final tgt = t['target_account_id'] as String?;
+      final amt = (t['total_cents'] as num).toInt();
+      if (type == 'income' || type == 'bonus') {
+        deltas[acc]?[0] += amt;
+      } else if (type == 'expense') {
+        deltas[acc]?[1] += amt;
+      } else if (type == 'transfer') {
+        deltas[acc]?[3] += amt;
+        if (tgt != null) deltas[tgt]?[2] += amt;
+      }
+    }
+
+    int cash = 0, debit = 0, savings = 0, creditDebt = 0, creditLimit = 0, creditAvail = 0;
+    final enriched = <Map<String, dynamic>>[];
+
+    for (final a in accs) {
+      final id = a['id'] as String;
+      final type = a['account_type'] as String;
+      final open = (a['opening_balance_cents'] as num).toInt();
+      final lim = (a['credit_limit_cents'] as num).toInt();
+      final d = deltas[id]!;
+      if (type == 'credit') {
+        final debt = open + d[1] - d[2] - d[0] + d[3];
+        final avail = lim - debt;
+        creditDebt += debt;
+        creditLimit += lim;
+        creditAvail += avail;
+        enriched.add({...a, 'debt_cents': debt, 'available_credit_cents': avail, 'balance_cents': -debt});
+      } else {
+        final bal = open + d[0] + d[2] - d[1] - d[3];
+        if (type == 'cash') cash += bal;
+        if (type == 'debit') debit += bal;
+        if (type == 'savings') savings += bal;
+        enriched.add({...a, 'debt_cents': 0, 'available_credit_cents': 0, 'balance_cents': bal});
+      }
+    }
+    final liquid = cash + debit;
+    return {
+      'cash_cents': cash,
+      'debit_cents': debit,
+      'liquid_available_cents': liquid,
+      'savings_cents': savings,
+      'credit_debt_cents': creditDebt,
+      'credit_limit_cents': creditLimit,
+      'credit_available_cents': creditAvail,
+      'net_worth_cents': liquid + savings - creditDebt,
+      'accounts': enriched,
+    };
+  }
+
+  Future<void> recordTransaction({
+    required String txType,
+    required String accountId,
+    String? targetAccountId,
+    required int totalCents,
+    required String category,
+    String subcategory = '',
+    required String description,
+    String? occurredAt,
+    bool isAntExpense = false,
+    String auditNote = '',
+    List<Map<String, dynamic>>? items,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final txId = Ids.uuidV7();
+    final ts = Ids.nowIso();
+    final occ = (occurredAt == null || occurredAt.isEmpty) ? ts : occurredAt;
+
+    final listItems = items ??
+        (txType == 'expense'
+            ? [
+                {
+                  'product_name': description.isNotEmpty ? description : category,
+                  'quantity': 1.0,
+                  'unit_price_cents': totalCents,
+                  'subtotal_cents': totalCents,
+                  'category': category,
+                  'subcategory': subcategory,
+                  'is_ant_expense': isAntExpense ? 1 : 0,
+                  'store_name': '',
+                  'product_id': null,
+                }
+              ]
+            : <Map<String, dynamic>>[]);
+
+    final effectiveTotal = listItems.isNotEmpty && totalCents <= 0
+        ? listItems.fold<int>(0, (s, i) => s + (i['subtotal_cents'] as int))
+        : totalCents;
+
+    final antFlag = txType == 'expense' &&
+            (isAntExpense || listItems.any((i) => (i['is_ant_expense'] ?? 0) == 1))
+        ? 1
+        : 0;
+
+    await _putAndTrack(db, 'transactions', {
+      'id': txId,
+      'tx_type': txType,
+      'account_id': accountId,
+      'target_account_id': targetAccountId,
+      'total_cents': effectiveTotal,
+      'category': category,
+      'subcategory': subcategory,
+      'description': description,
+      'occurred_at': occ,
+      'is_ant_expense': antFlag,
+      'audit_note': auditNote,
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+
+    for (final it in listItems) {
+      await _putAndTrack(db, 'transaction_items', {
+        'id': Ids.uuidV7(),
+        'transaction_id': txId,
+        'product_name': it['product_name'],
+        'quantity': it['quantity'] ?? 1.0,
+        'unit_price_cents': it['unit_price_cents'],
+        'subtotal_cents': it['subtotal_cents'],
+        'category': it['category'] ?? category,
+        'subcategory': it['subcategory'] ?? subcategory,
+        'is_ant_expense': it['is_ant_expense'] ?? antFlag,
+        'store_name': it['store_name'] ?? '',
+        'product_id': it['product_id'],
+        'created_at': ts,
+        'updated_hlc': Ids.nextHlc(deviceId),
+        'device_id': deviceId,
+        'deleted_at': null,
+      });
+    }
+  }
+
+  Future<void> recordBonus({
+    required int amountCents,
+    required String description,
+    String? accountId,
+    String auditNote = '',
+  }) async {
+    final target = accountId ?? BovedaConst.accDebitId;
+    await recordTransaction(
+      txType: 'bonus',
+      accountId: target,
+      totalCents: amountCents,
+      category: 'Bono / Ingreso Extra',
+      subcategory: 'Extraordinario',
+      description: description,
+      auditNote: auditNote.isEmpty ? 'Bono auditado en Android (${Ids.todayIso()})' : auditNote,
+    );
+  }
+
+  Future<void> updateTransaction({
+    required String txId,
+    required String accountId,
+    String? targetAccountId,
+    required int totalCents,
+    required String category,
+    required String description,
+    required bool isAntExpense,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.query('transactions', where: 'id = ?', whereArgs: [txId]);
+    if (rows.isEmpty) return;
+    final copy = Map<String, Object?>.from(rows.first);
+    copy['account_id'] = accountId;
+    if (copy['tx_type'] == 'transfer') copy['target_account_id'] = targetAccountId;
+    copy['total_cents'] = totalCents;
+    copy['category'] = category;
+    copy['description'] = description.trim();
+    copy['is_ant_expense'] = (copy['tx_type'] == 'expense' && isAntExpense) ? 1 : 0;
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'transactions', copy);
+  }
+
+  Future<void> deleteTransaction(String txId) async {
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final rows = await db.query('transactions', where: 'id = ?', whereArgs: [txId]);
+    if (rows.isNotEmpty) {
+      final copy = Map<String, Object?>.from(rows.first);
+      copy['deleted_at'] = ts;
+      copy['updated_hlc'] = Ids.nextHlc(deviceId);
+      copy['device_id'] = deviceId;
+      await _putAndTrack(db, 'transactions', copy);
+    }
+  }
+
+  Future<List<Map<String, Object?>>> listTransactions({bool antOnly = false}) async {
+    final db = await LocalDatabase.instance;
+    return db.query(
+      'transactions',
+      where: antOnly ? 'deleted_at IS NULL AND is_ant_expense = 1' : 'deleted_at IS NULL',
+      orderBy: 'occurred_at DESC, created_at DESC',
+      limit: 200,
+    );
+  }
+
+  // ---------------- ANÁLISIS DETERMINISTA (SIN IA) ----------------
+  Future<Map<String, dynamic>> getCycleAndMonthlyAnalytics() async {
+    final db = await LocalDatabase.instance;
+    final prof = await getProfile();
+    final now = DateTime.now();
+    final cycleType = (prof?['cycle_type'] as String?) ?? 'quincenal';
+    final cutoff = (prof?['cutoff_day'] as int?) ?? 15;
+    final anchor = DateTime.tryParse((prof?['anchor_date'] as String?) ?? '') ?? now;
+    final cycle = PayCycle.compute(cycleType, now, cutoff, anchor);
+
+    final salRows = await db.query('salary_history', where: 'deleted_at IS NULL', orderBy: 'effective_from DESC', limit: 1);
+    final histSal = salRows.isEmpty ? 0 : ((salRows.first['amount_cents'] as num?) ?? 0).toInt();
+    final monthlyCfg = ((prof?['monthly_salary_cents'] as num?) ?? 0).toInt();
+    final q1Cfg = ((prof?['first_half_salary_cents'] as num?) ?? 0).toInt();
+
+    int cycleBaseSal;
+    if (monthlyCfg > 0) {
+      if (cycleType == 'mensual') {
+        cycleBaseSal = monthlyCfg;
+      } else if (cycleType == 'quincenal') {
+        final q1 = q1Cfg > 0 ? q1Cfg : (monthlyCfg ~/ 2);
+        final q2 = max(0, monthlyCfg - q1);
+        cycleBaseSal = cycle.startDate.day == 1 ? q1 : q2;
+      } else {
+        cycleBaseSal = histSal > 0 ? histSal : (monthlyCfg * (14.0 / 30.0)).round();
+      }
+    } else {
+      cycleBaseSal = histSal;
+    }
+
+    final txs = await db.query('transactions', where: 'deleted_at IS NULL');
+    int cyBonuses = 0, cyExp = 0, cyAnt = 0;
+    int monthExp = 0, monthAnt = 0, monthExtras = 0;
+    final monthPrefix = '${now.year}-${now.month.toString().padLeft(2, "0")}';
+    final catSpend = <String, int>{};
+
+    for (final t in txs) {
+      final rawOcc = (t['occurred_at'] as String?) ?? '';
+      final occ = rawOcc.length >= 10 ? rawOcc.substring(0, 10) : rawOcc;
+      final type = (t['tx_type'] as String?) ?? 'expense';
+      final amt = ((t['total_cents'] as num?) ?? 0).toInt();
+      final ant = ((t['is_ant_expense'] as num?) ?? 0).toInt() == 1;
+      final cat = (t['category'] as String?) ?? 'Otros';
+
+      if (occ.compareTo(cycle.startIso) >= 0 && occ.compareTo(cycle.endIso) <= 0) {
+        if (type == 'bonus') cyBonuses += amt;
+        if (type == 'expense') {
+          cyExp += amt;
+          if (ant) cyAnt += amt;
+        }
+      }
+      if (occ.startsWith(monthPrefix)) {
+        if (type == 'bonus' || type == 'income') monthExtras += amt;
+        if (type == 'expense') {
+          monthExp += amt;
+          if (ant) monthAnt += amt;
+          catSpend[cat] = (catSpend[cat] ?? 0) + amt;
+        }
+      }
+    }
+
+    final budgets = await db.query('category_budgets', where: 'deleted_at IS NULL');
+    final exceeded = <Map<String, dynamic>>[];
+    for (final b in budgets) {
+      final cat = b['category'] as String;
+      final lim = (b['limit_cents'] as num).toInt();
+      final spent = catSpend[cat] ?? 0;
+      if (spent > lim) {
+        exceeded.add({'category': cat, 'spent_cents': spent, 'limit_cents': lim, 'excess_cents': spent - lim});
+      }
+    }
+    exceeded.sort((a, b) => (b['excess_cents'] as int).compareTo(a['excess_cents'] as int));
+
+    final monthlySalary = monthlyCfg > 0
+        ? monthlyCfg
+        : (cycleType == 'quincenal'
+            ? cycleBaseSal * 2
+            : (cycleType == 'catorcenal' ? (cycleBaseSal * (30.0 / 14.0)).round() : cycleBaseSal));
+    final monthIncome = monthlySalary + monthExtras;
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final dailyAvg = (monthExp / max(1, now.day)).round();
+    final projectedMonthSpend = monthExp + dailyAvg * max(0, daysInMonth - now.day);
+
+    return {
+      'cycle': cycle,
+      'cycle_income_cents': cycleBaseSal + cyBonuses,
+      'cycle_bonuses_cents': cyBonuses,
+      'cycle_expenses_cents': cyExp,
+      'cycle_ant_cents': cyAnt,
+      'cycle_available_cents': (cycleBaseSal + cyBonuses) - cyExp,
+      'month_income_cents': monthIncome,
+      'month_expenses_cents': monthExp,
+      'month_ant_cents': monthAnt,
+      'month_projected_savings_cents': monthIncome - projectedMonthSpend,
+      'top3_over_budget': exceeded.take(3).toList(),
+    };
+  }
+
+  Future<void> setBudget(String category, int limitCents, String periodType) async {
+    final db = await LocalDatabase.instance;
+    final existing = await db.query(
+      'category_budgets',
+      where: 'LOWER(category) = LOWER(?) AND period_type = ? AND deleted_at IS NULL',
+      whereArgs: [category, periodType],
+    );
+    final ts = Ids.nowIso();
+    final id = existing.isNotEmpty ? existing.first['id'] as String : Ids.uuidV7();
+    await _putAndTrack(db, 'category_budgets', {
+      'id': id,
+      'category': category,
+      'limit_cents': limitCents,
+      'period_type': periodType,
+      'created_at': existing.isNotEmpty ? existing.first['created_at'] : ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+  }
+
+  // ---------------- PRODUCTOS (CRUD MANUAL + COMPARADOR, SIN SCRAPING) ----------------
+  Future<void> upsertProduct({
+    String? id,
+    required String name,
+    required int priceCents,
+    required String description,
+    required String storeName,
+    String unitLabel = 'unidad',
+    String? capturedAt,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final recId = id ?? Ids.uuidV7();
+    await _putAndTrack(db, 'products', {
+      'id': recId,
+      'name': name.trim(),
+      'normalized_name': Ids.normalizeProductName(name),
+      'price_cents': priceCents,
+      'description': description.trim(),
+      'store_name': storeName,
+      'unit_label': unitLabel.trim().isEmpty ? 'unidad' : unitLabel.trim(),
+      'captured_at': (capturedAt == null || capturedAt.isEmpty) ? Ids.todayIso() : capturedAt,
+      'source': 'manual',
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+  }
+
+  Future<void> deleteProduct(String id) async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.query('products', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final copy = Map<String, Object?>.from(rows.first);
+    copy['deleted_at'] = Ids.nowIso();
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'products', copy);
+  }
+
+  Future<List<Map<String, Object?>>> listProducts([String search = '']) async {
+    final db = await LocalDatabase.instance;
+    if (search.trim().isEmpty) {
+      return db.query('products', where: 'deleted_at IS NULL', orderBy: 'name ASC, price_cents ASC');
+    }
+    final q = '%${search.trim().toLowerCase()}%';
+    return db.query(
+      'products',
+      where: 'deleted_at IS NULL AND (LOWER(name) LIKE ? OR LOWER(description) LIKE ?)',
+      whereArgs: [q, q],
+      orderBy: 'name ASC, price_cents ASC',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> compareBasket([String search = '']) async {
+    final prods = await listProducts(search);
+    final grouped = <String, List<Map<String, Object?>>>{};
+    for (final p in prods) {
+      final key = p['normalized_name'] as String;
+      grouped.putIfAbsent(key, () => []).add(p);
+    }
+    final out = <Map<String, dynamic>>[];
+    grouped.forEach((norm, entries) {
+      final byStore = <String, Map<String, Object?>>{};
+      for (final e in entries) {
+        final st = e['store_name'] as String;
+        byStore[st] = e;
+      }
+      final offers = byStore.values.toList()
+        ..sort((a, b) => (a['price_cents'] as int).compareTo(b['price_cents'] as int));
+      final cheapest = offers.first;
+      final highest = offers.last;
+      final diff = (highest['price_cents'] as int) - (cheapest['price_cents'] as int);
+      out.add({
+        'product_name': cheapest['name'],
+        'cheapest_store': cheapest['store_name'],
+        'cheapest_price_cents': cheapest['price_cents'],
+        'highest_price_cents': highest['price_cents'],
+        'savings_cents': diff,
+        'offers': offers,
+      });
+    });
+    out.sort((a, b) => (b['savings_cents'] as int).compareTo(a['savings_cents'] as int));
+    return out;
+  }
+
+  // ---------------- LA BÓVEDA (CHANCHITOS / OTRAS CUENTAS DE AHORRO) ----------------
+  Future<void> upsertSavingsPot({
+    String? id,
+    required String name,
+    required String locationNote,
+    required int openingBalanceCents,
+    required int targetCents,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final recId = id ?? Ids.uuidV7();
+    await _putAndTrack(db, 'savings_pots', {
+      'id': recId,
+      'name': name.trim(),
+      'location_note': locationNote.trim(),
+      'opening_balance_cents': openingBalanceCents < 0 ? 0 : openingBalanceCents,
+      'target_cents': targetCents < 0 ? 0 : targetCents,
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+  }
+
+  Future<void> deleteSavingsPot(String potId) async {
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final rows = await db.query('savings_pots', where: 'id = ?', whereArgs: [potId]);
+    if (rows.isNotEmpty) {
+      final copy = Map<String, Object?>.from(rows.first);
+      copy['deleted_at'] = ts;
+      copy['updated_hlc'] = Ids.nextHlc(deviceId);
+      copy['device_id'] = deviceId;
+      await _putAndTrack(db, 'savings_pots', copy);
+    }
+    final goals = await db.query('savings_goals', where: 'pot_id = ? AND deleted_at IS NULL', whereArgs: [potId]);
+    for (final g in goals) {
+      final copy = Map<String, Object?>.from(g);
+      copy['deleted_at'] = ts;
+      copy['updated_hlc'] = Ids.nextHlc(deviceId);
+      copy['device_id'] = deviceId;
+      await _putAndTrack(db, 'savings_goals', copy);
+    }
+    final moves = await db.query('savings_movements', where: 'pot_id = ? AND deleted_at IS NULL', whereArgs: [potId]);
+    for (final m in moves) {
+      final copy = Map<String, Object?>.from(m);
+      copy['deleted_at'] = ts;
+      copy['updated_hlc'] = Ids.nextHlc(deviceId);
+      copy['device_id'] = deviceId;
+      await _putAndTrack(db, 'savings_movements', copy);
+    }
+  }
+
+  Future<void> upsertSavingsGoal({
+    String? id,
+    required String potId,
+    required String name,
+    required int targetCents,
+    int allocatedCents = 0,
+    String note = '',
+  }) async {
+    if (name.trim().isEmpty) return;
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    String recId = id ?? Ids.uuidV7();
+    String createdAt = ts;
+    if (id != null) {
+      final existing = await db.query('savings_goals', where: 'id = ?', whereArgs: [id]);
+      if (existing.isNotEmpty) {
+        createdAt = (existing.first['created_at'] as String?) ?? ts;
+      }
+    }
+    await _putAndTrack(db, 'savings_goals', {
+      'id': recId,
+      'pot_id': potId,
+      'name': name.trim(),
+      'target_cents': targetCents < 0 ? 0 : targetCents,
+      'allocated_cents': allocatedCents < 0 ? 0 : allocatedCents,
+      'note': note.trim(),
+      'created_at': createdAt,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+  }
+
+  Future<void> deleteSavingsGoal(String goalId) async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.query('savings_goals', where: 'id = ?', whereArgs: [goalId]);
+    if (rows.isEmpty) return;
+    final copy = Map<String, Object?>.from(rows.first);
+    copy['deleted_at'] = Ids.nowIso();
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'savings_goals', copy);
+  }
+
+  Future<void> recordVaultMovement({
+    required String potId,
+    String? goalId,
+    required String moveType,
+    required int amountCents,
+    required String note,
+    String? sourceAccountId,
+  }) async {
+    if (amountCents <= 0) return;
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final effSrc = (sourceAccountId == null || sourceAccountId.isEmpty) ? null : sourceAccountId;
+    final effGoal = (goalId == null || goalId.isEmpty) ? null : goalId;
+
+    if (effSrc != null && effSrc != BovedaConst.accSavingsId) {
+      await recordTransaction(
+        txType: 'transfer',
+        accountId: moveType == 'deposit' ? effSrc : BovedaConst.accSavingsId,
+        targetAccountId: moveType == 'deposit' ? BovedaConst.accSavingsId : effSrc,
+        totalCents: amountCents,
+        category: 'Ahorro',
+        description: note.trim().isEmpty ? 'Movimiento de Metas' : note.trim(),
+      );
+    }
+
+    await _putAndTrack(db, 'savings_movements', {
+      'id': Ids.uuidV7(),
+      'pot_id': potId,
+      'goal_id': effGoal,
+      'move_type': moveType,
+      'amount_cents': amountCents,
+      'note': note.trim().isEmpty ? (moveType == 'deposit' ? 'Aporte a Metas' : 'Retiro de Metas') : note.trim(),
+      'source_account_id': effSrc,
+      'occurred_at': ts,
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+
+    if (effGoal != null) {
+      final gRows = await db.query('savings_goals', where: 'id = ? AND deleted_at IS NULL', whereArgs: [effGoal]);
+      if (gRows.isNotEmpty) {
+        final gCopy = Map<String, Object?>.from(gRows.first);
+        final curAlloc = ((gCopy['allocated_cents'] as num?) ?? 0).toInt();
+        final nextAlloc = moveType == 'deposit' ? curAlloc + amountCents : (curAlloc - amountCents);
+        gCopy['allocated_cents'] = nextAlloc < 0 ? 0 : nextAlloc;
+        gCopy['updated_hlc'] = Ids.nextHlc(deviceId);
+        gCopy['device_id'] = deviceId;
+        await _putAndTrack(db, 'savings_goals', gCopy);
+      }
+    }
+  }
+
+  Future<void> deleteVaultMovement(String moveId) async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.query('savings_movements', where: 'id = ?', whereArgs: [moveId]);
+    if (rows.isEmpty) return;
+    final copy = Map<String, Object?>.from(rows.first);
+    copy['deleted_at'] = Ids.nowIso();
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'savings_movements', copy);
+  }
+
+  Future<Map<String, dynamic>> getVaultSummary() async {
+    final db = await LocalDatabase.instance;
+    final potsRaw = await db.query('savings_pots', where: 'deleted_at IS NULL', orderBy: 'created_at ASC');
+    final goalsRaw = await db.query('savings_goals', where: 'deleted_at IS NULL', orderBy: 'created_at ASC');
+    final movesRaw = await db.query('savings_movements', where: 'deleted_at IS NULL', orderBy: 'occurred_at DESC, created_at DESC');
+
+    final now = DateTime.now();
+    final monthPrefix = '${now.year}-${now.month.toString().padLeft(2, "0")}';
+    final potNames = <String, String>{};
+    final totals = <String, List<int>>{}; // [deposits, withdrawals, deposits_this_month]
+    final goalsByPot = <String, List<Map<String, dynamic>>>{};
+    final goalNames = <String, String>{};
+    for (final p in potsRaw) {
+      final id = p['id'] as String;
+      potNames[id] = p['name'] as String;
+      totals[id] = [0, 0, 0];
+      goalsByPot[id] = [];
+    }
+
+    for (final g in goalsRaw) {
+      final pid = g['pot_id'] as String;
+      if (!goalsByPot.containsKey(pid)) continue;
+      final gid = g['id'] as String;
+      final gName = (g['name'] as String?) ?? '';
+      final target = ((g['target_cents'] as num?) ?? 0).toInt();
+      final alloc = ((g['allocated_cents'] as num?) ?? 0).toInt();
+      final pct = target > 0 ? ((alloc * 100.0) / target).round().clamp(0, 100) : (alloc > 0 ? 100 : 0);
+      goalNames[gid] = gName;
+      goalsByPot[pid]!.add({
+        ...g,
+        'target_cents': target,
+        'allocated_cents': alloc,
+        'remaining_cents': target > alloc ? target - alloc : 0,
+        'progress_pct': pct,
+      });
+    }
+
+    final validMoves = <Map<String, dynamic>>[];
+    for (final m in movesRaw) {
+      final pid = m['pot_id'] as String;
+      if (!totals.containsKey(pid)) continue;
+      final amt = ((m['amount_cents'] as num?) ?? 0).toInt();
+      final type = (m['move_type'] as String?) ?? 'deposit';
+      final occ = (m['occurred_at'] as String?) ?? '';
+      final gid = m['goal_id'] as String?;
+      if (type == 'deposit') {
+        totals[pid]![0] += amt;
+        if (occ.startsWith(monthPrefix)) totals[pid]![2] += amt;
+      } else {
+        totals[pid]![1] += amt;
+      }
+      validMoves.add({
+        ...m,
+        'pot_name': potNames[pid] ?? 'Cuenta de ahorro',
+        'goal_name': (gid != null && goalNames.containsKey(gid)) ? goalNames[gid]! : '',
+      });
+    }
+
+    int totalSaved = 0, savedMonth = 0, totalTarget = 0;
+    final enrichedPots = <Map<String, dynamic>>[];
+    for (final p in potsRaw) {
+      final id = p['id'] as String;
+      final open = ((p['opening_balance_cents'] as num?) ?? 0).toInt();
+      final ownTarget = ((p['target_cents'] as num?) ?? 0).toInt();
+      final d = totals[id]!;
+      final bal = open + d[0] - d[1];
+      final potGoals = goalsByPot[id] ?? [];
+      final goalsTargetSum = potGoals.fold<int>(0, (s, g) => s + ((g['target_cents'] as int?) ?? 0));
+      final allocatedSum = potGoals.fold<int>(0, (s, g) => s + ((g['allocated_cents'] as int?) ?? 0));
+      final effTarget = potGoals.isNotEmpty ? goalsTargetSum : ownTarget;
+      totalSaved += bal;
+      savedMonth += d[2];
+      totalTarget += effTarget;
+      enrichedPots.add({
+        ...p,
+        'target_cents': effTarget,
+        'current_balance_cents': bal,
+        'deposited_this_month_cents': d[2],
+        'allocated_to_goals_cents': allocatedSum,
+        'unassigned_cents': bal - allocatedSum,
+        'goals': potGoals,
+      });
+    }
+
+    return {
+      'total_saved_cents': totalSaved,
+      'saved_this_month_cents': savedMonth,
+      'total_target_cents': totalTarget,
+      'pots': enrichedPots,
+      'movements': validMoves,
+    };
+  }
+
+  // ---------------- DESCUBRIMIENTO UDP + SINCRONIZACIÓN LAN CON JAVA 21 ----------------
+  Future<int> pendingOutboxCount() async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.rawQuery('SELECT COUNT(*) AS c FROM outbox');
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
+  /// Descubre automáticamente el servidor BóvedaLocal Java 21 en el Wi-Fi doméstico vía UDP 8788.
+  Future<Map<String, dynamic>?> discoverPcOnLan() async {
+    final completer = Completer<Map<String, dynamic>?>();
+    RawDatagramSocket? sock;
+    try {
+      sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      sock.broadcastEnabled = true;
+      sock.listen((event) {
+        if (event == RawSocketEvent.read) {
+          final dg = sock?.receive();
+          if (dg != null && !completer.isCompleted) {
+            try {
+              final map = jsonDecode(utf8.decode(dg.data)) as Map<String, dynamic>;
+              completer.complete(map);
+            } catch (_) {}
+          }
+        }
+      });
+      sock.send(
+        utf8.encode(BovedaConst.discoveryMagic),
+        InternetAddress('255.255.255.255'),
+        BovedaConst.discoveryUdpPort,
+      );
+      return await completer.future.timeout(const Duration(seconds: 3), onTimeout: () => null);
+    } catch (_) {
+      return null;
+    } finally {
+      sock?.close();
+    }
+  }
+
+  /// Sincronización bidireccional por deltas (UUIDv7 + HLC + Tombstones) con BóvedaLocal PC (Java 21).
+  Future<Map<String, dynamic>> syncWithPcLan() async {
+    if (peerUrl.isEmpty) {
+      throw Exception('Configura o descubre primero la URL LAN de tu PC.');
+    }
+    final db = await LocalDatabase.instance;
+    final outboxRows = await db.query('outbox');
+
+    final changes = <String, List<Map<String, Object?>>>{
+      for (final t in BovedaConst.syncTables) t: [],
+    };
+    final pushedKeys = <String>[];
+
+    for (final ob in outboxRows) {
+      final t = ob['table_name'] as String;
+      final id = ob['record_id'] as String;
+      final recRows = await db.query(t, where: 'id = ?', whereArgs: [id]);
+      if (recRows.isNotEmpty) {
+        changes[t]!.add(recRows.first);
+        pushedKeys.add(ob['key'] as String);
+      }
+    }
+
+    final resp = await http
+        .post(
+          Uri.parse('$peerUrl/api/sync'),
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Pairing-Token': pairingToken,
+          },
+          body: jsonEncode({
+            'peer_device_id': deviceId,
+            'peer_name': deviceName,
+            'pairing_token': pairingToken,
+            'since_hlc': lastSyncHlc,
+            'changes': changes,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200) {
+      throw Exception(data['error'] ?? 'Error LAN HTTP ${resp.statusCode}');
+    }
+
+    int received = 0;
+    final serverChanges = (data['changes'] as Map<String, dynamic>?) ?? {};
+    await db.transaction((txn) async {
+      for (final table in BovedaConst.syncTables) {
+        final rows = (serverChanges[table] as List<dynamic>?) ?? [];
+        for (final raw in rows) {
+          final remote = Map<String, Object?>.from(raw as Map);
+          final recId = remote['id'] as String;
+          final remoteHlc = (remote['updated_hlc'] as String?) ?? '';
+          Ids.nextHlc(deviceId, remoteHlc);
+
+          final existing = await txn.query(table, where: 'id = ?', whereArgs: [recId]);
+          if (existing.isEmpty ||
+              remoteHlc.compareTo((existing.first['updated_hlc'] as String?) ?? '') >= 0) {
+            await txn.insert(table, remote, conflictAlgorithm: ConflictAlgorithm.replace);
+            received++;
+          }
+        }
+      }
+      for (final k in pushedKeys) {
+        await txn.delete('outbox', where: 'key = ?', whereArgs: [k]);
+      }
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    lastSyncHlc = (data['server_hlc'] as String?) ?? lastSyncHlc;
+    lastSyncAt = (data['synced_at'] as String?) ?? Ids.nowIso();
+    await prefs.setString('last_sync_hlc', lastSyncHlc);
+    await prefs.setString('last_sync_at', lastSyncAt);
+
+    return {
+      'pushed': pushedKeys.length,
+      'received': received,
+      'conflicts': (data['conflicts'] as List?)?.length ?? 0,
+    };
+  }
+}

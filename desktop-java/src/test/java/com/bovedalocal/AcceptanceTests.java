@@ -1,0 +1,487 @@
+package com.bovedalocal;
+
+import com.bovedalocal.db.Database;
+import com.bovedalocal.model.Models.*;
+import static com.bovedalocal.model.Models.*;
+import com.bovedalocal.model.Money;
+import com.bovedalocal.model.PayCycle;
+import com.bovedalocal.net.JsonCodec;
+import com.bovedalocal.net.LanSyncServer;
+import com.bovedalocal.service.AnalyticsService;
+import com.bovedalocal.service.CatalogService;
+import com.bovedalocal.service.CurrencyService;
+import com.bovedalocal.service.LedgerService;
+import com.bovedalocal.service.LedgerService.ItemInput;
+import com.bovedalocal.service.SyncService;
+import com.bovedalocal.service.VaultService;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Suite determinista de verificación para los 4 criterios de aceptación + CRUD de productos + Servidor LAN Java 21.
+ */
+public final class AcceptanceTests {
+    private static int passed = 0;
+
+    public static void main(String[] args) throws Exception {
+        run("Criterio #1: Efectivo vs Crédito separados + Pago Tarjeta", AcceptanceTests::testCriterion1CashVsCredit);
+        run("Criterio #2: Bono auditado en ciclo actual sin alterar salario", AcceptanceTests::testCriterion2BonusAudit);
+        run("Criterio #3: Sync LAN offline (5 Android + 2 PC -> 7 idénticos) + Conflictos", AcceptanceTests::testCriterion3LanSyncAndConflicts);
+        run("Criterio #4: Informe mensual Top 3 excedidas + Ahorro proyectado + Recortes", AcceptanceTests::testCriterion4MonthlyAnalytics);
+        run("Módulo Productos Manual (CRUD: crear/editar/borrar) + Comparador + CSV", AcceptanceTests::testProductCrudAndComparator);
+        run("Ciclos Catorcenal (14d), Quincenal y Mensual", AcceptanceTests::testPayCycles);
+        run("Corrección de salario catorcenal + retiro a efectivo + gastos hormiga", AcceptanceTests::testRealWorldCatorcenaCorrectionAndCashFlow);
+        run("Multimoneda ISO 4217 (160+ monedas) + Conversión offline + Cambio de moneda", AcceptanceTests::testMultiCurrencySupport);
+        run("Salario mensual con quincenas asimétricas y modo mensual", AcceptanceTests::testMonthlyAndAsymmetricQuincenaSalary);
+        run("Metas (Cuenta de ahorro aparte + ahorro mensual + Sync LAN)", AcceptanceTests::testVaultSavingsPotsAndLanSync);
+        run("Múltiples metas en una sola cuenta de ahorro + aporte a meta + Sync LAN", AcceptanceTests::testMultipleGoalsInsideOneChanchitoAndSync);
+        run("Servidor HTTP LAN Java 21 (PIN 6 dígitos + /api/health + /api/sync)", AcceptanceTests::testHttpLanSyncServer);
+
+        System.out.println("\n====================================================");
+        System.out.println("  TODAS LAS PRUEBAS APROBADAS: " + passed + " / " + passed + " OK");
+        System.out.println("====================================================");
+    }
+
+    private interface TestCase { void execute() throws Exception; }
+
+    private static void run(String name, TestCase tc) throws Exception {
+        System.out.print("[TEST] " + name + " ... ");
+        tc.execute();
+        passed++;
+        System.out.println("OK");
+    }
+
+    private static void assertEq(Object expected, Object actual, String msg) {
+        if (!Objects.equals(expected, actual)) {
+            throw new AssertionError(msg + " | esperado=" + expected + ", actual=" + actual);
+        }
+    }
+
+    private static void assertTrue(boolean cond, String msg) {
+        if (!cond) throw new AssertionError(msg);
+    }
+
+    private static Path tempDb(String name) throws Exception {
+        Path dir = Files.createTempDirectory("boveda-test-");
+        return dir.resolve(name);
+    }
+
+    private static void testCriterion1CashVsCredit() throws Exception {
+        Database db = new Database(tempDb("c1.db"));
+        LedgerService ledger = new LedgerService(db, "pc-test");
+        ledger.saveOnboarding("Carlos", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(800), Money.usdToCents(200), Money.usdToCents(500),
+                Money.usdToCents(1000), Money.usdToCents(100), Money.usdToCents(300));
+
+        // Gasto en efectivo de $45.50 con 2 ítems
+        ledger.recordTransaction("expense", ACC_CASH_ID, null, null, "Alimentación", "", "Almuerzo y café",
+                "2026-12-20T13:00:00Z", true, "", List.of(
+                        new ItemInput("Almuerzo", 1, Money.usdToCents(40.00), "Alimentación", "", false, "", null),
+                        new ItemInput("Café helado", 1, Money.usdToCents(5.50), "Café y Snacks", "", true, "", null)
+                ));
+        // Compra a crédito de $120.00
+        ledger.recordTransaction("expense", ACC_CREDIT_ID, null, Money.usdToCents(120.00), "Supermercado", "",
+                "Compra Super Selectos", "2026-12-20T18:00:00Z", false, "", null);
+
+        BalancesSummary bal = ledger.getBalancesSummary();
+        assertEq(Money.usdToCents(154.50), bal.cashCents(), "Efectivo debe bajar exactamente $45.50");
+        assertEq(Money.usdToCents(500.00), bal.debitCents(), "Débito debe seguir intacto");
+        assertEq(Money.usdToCents(654.50), bal.liquidAvailableCents(), "Compra a crédito NO reduce saldo líquido");
+        assertEq(Money.usdToCents(220.00), bal.creditDebtCents(), "Deuda crédito debe subir a $220");
+        assertEq(Money.usdToCents(780.00), bal.creditAvailableCents(), "Crédito disponible debe bajar a $780");
+        assertEq(Money.usdToCents(300.00), bal.savingsCents(), "Ahorros intactos");
+
+        // Pago tarjeta de crédito ($120 desde Débito -> Crédito)
+        ledger.recordTransaction("transfer", ACC_DEBIT_ID, ACC_CREDIT_ID, Money.usdToCents(120.00),
+                "Transferencia", "", "Pago tarjeta", "2026-12-21T09:00:00Z", false, "", null);
+        BalancesSummary afterPay = ledger.getBalancesSummary();
+        assertEq(Money.usdToCents(380.00), afterPay.debitCents(), "Débito tras pago TC");
+        assertEq(Money.usdToCents(100.00), afterPay.creditDebtCents(), "Deuda TC reducida tras pago");
+    }
+
+    private static void testCriterion2BonusAudit() throws Exception {
+        Database db = new Database(tempDb("c2.db"));
+        LedgerService ledger = new LedgerService(db, "pc-test");
+        AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-test");
+        ledger.saveOnboarding("Carlos", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(800), Money.usdToCents(100), Money.usdToCents(500),
+                Money.usdToCents(1000), 0, Money.usdToCents(200));
+
+        LocalDate ref = LocalDate.of(2026, 12, 23);
+        assertEq(Money.usdToCents(800), analytics.getCycleSummary(ref).projectedNetSavingsCents(), "Ahorro inicial");
+
+        TransactionRecord bonus = ledger.recordBonus(Money.usdToCents(250), "Bono diciembre", ACC_DEBIT_ID,
+                "2026-12-23T10:00:00Z", "Aprobado en planilla");
+        assertEq("bonus", bonus.txType(), "Tipo bonus");
+        assertEq("Aprobado en planilla", bonus.auditNote(), "Auditoría preservada");
+
+        CycleSummary cy = analytics.getCycleSummary(ref);
+        assertEq(Money.usdToCents(800), cy.baseSalaryCents(), "Salario base inalterado");
+        assertEq(Money.usdToCents(250), cy.bonusesCents(), "Bono sumado al ciclo");
+        assertEq(Money.usdToCents(1050), cy.projectedNetSavingsCents(), "Ahorro proyectado incluye bono");
+        assertEq(1, ledger.listSalaryHistory().size(), "Historial de salario intacto");
+        assertEq(Money.usdToCents(750), ledger.getBalancesSummary().debitCents(), "Bono acreditado a Débito");
+    }
+
+    private static void testCriterion3LanSyncAndConflicts() throws Exception {
+        Database pcDb = new Database(tempDb("pc_sync.db"));
+        Database androidDb = new Database(tempDb("android_sync.db"));
+
+        LedgerService pcLedger = new LedgerService(pcDb, "pc-home");
+        CatalogService pcCat = new CatalogService(pcDb, "pc-home");
+        SyncService pcSync = new SyncService(pcDb, "pc-home", "PC Java 21");
+
+        LedgerService andLedger = new LedgerService(androidDb, "android-flutter");
+        CatalogService andCat = new CatalogService(androidDb, "android-flutter");
+        SyncService andSync = new SyncService(androidDb, "android-flutter", "Android Flutter");
+
+        pcLedger.saveOnboarding("Luis", "catorcenal", 15, "2026-12-11",
+                Money.usdToCents(700), Money.usdToCents(300), Money.usdToCents(600),
+                Money.usdToCents(800), 0, Money.usdToCents(200));
+        SyncService.syncTwoNodes(andSync, pcSync, "", "");
+        String cursorAnd = andSync.getMaxHlc();
+        String cursorPc = pcSync.getMaxHlc();
+
+        // WI-FI OFF: 5 gastos en Android + 2 gastos en PC
+        for (int i = 1; i <= 5; i++) {
+            andLedger.recordTransaction("expense", ACC_CASH_ID, null, Money.usdToCents(3.50 + i),
+                    "Café y Snacks", "", "Gasto Android #" + i, "2026-12-23T09:0" + i + ":00Z", true, "", null);
+        }
+        for (int j = 1; j <= 2; j++) {
+            pcLedger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(25.00 * j),
+                    "Supermercado", "", "Gasto PC #" + j, "2026-12-23T11:0" + j + ":00Z", false, "", null);
+        }
+
+        assertEq(5, andLedger.listTransactions(null, null, false, 100).size(), "Android tiene 5 antes de sync");
+        assertEq(2, pcLedger.listTransactions(null, null, false, 100).size(), "PC tiene 2 antes de sync");
+
+        // RECONEXIÓN LAN
+        SyncService.syncTwoNodes(andSync, pcSync, cursorAnd, cursorPc);
+        List<TransactionRecord> andTxs = andLedger.listTransactions(null, null, false, 100);
+        List<TransactionRecord> pcTxs = pcLedger.listTransactions(null, null, false, 100);
+
+        assertEq(7, andTxs.size(), "Android converge a 7 gastos");
+        assertEq(7, pcTxs.size(), "PC converge a 7 gastos");
+        assertEq(andTxs.stream().map(TransactionRecord::id).toList(),
+                pcTxs.stream().map(TransactionRecord::id).toList(), "Historiales idénticos en orden e IDs");
+        assertEq(andLedger.getBalancesSummary().liquidAvailableCents(),
+                pcLedger.getBalancesSummary().liquidAvailableCents(), "Saldos líquidos idénticos");
+
+        // Idempotencia (re-sync sin duplicados)
+        SyncService.syncTwoNodes(andSync, pcSync, "", "");
+        assertEq(7, pcLedger.listTransactions(null, null, false, 100).size(), "Cero duplicados al re-sincronizar");
+
+        // Conflicto concurrente en el mismo producto -> audita conflict_log
+        ProductRecord prod = pcCat.createProduct("Frijoles Rojos 2 lb", Money.usdToCents(2.50), "Inicial", "Super Selectos", "2 lb", "2026-12-23", "manual");
+        SyncService.syncTwoNodes(andSync, pcSync, "", "");
+        String cur = pcSync.getMaxHlc();
+        pcCat.updateProduct(prod.id(), null, Money.usdToCents(2.75), "Editado PC", null, null, null);
+        andCat.updateProduct(prod.id(), null, Money.usdToCents(2.60), "Editado Android", null, null, null);
+        SyncService.syncTwoNodes(andSync, pcSync, cur, cur);
+
+        List<ConflictRecord> conflicts = pcSync.listConflicts(false);
+        assertEq(1, conflicts.size(), "Conflicto concurrente auditado en conflict_log");
+        assertEq(pcCat.getProduct(prod.id()).priceCents(), andCat.getProduct(prod.id()).priceCents(), "Convergen al mismo ganador");
+        pcSync.resolveConflict(conflicts.get(0).id(), "local");
+        assertEq(Money.usdToCents(2.75), pcCat.getProduct(prod.id()).priceCents(), "Resolución manual restauró versión PC");
+    }
+
+    private static void testCriterion4MonthlyAnalytics() throws Exception {
+        Database db = new Database(tempDb("c4.db"));
+        LedgerService ledger = new LedgerService(db, "pc-test");
+        AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-test");
+        ledger.saveOnboarding("Ana", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(1000), Money.usdToCents(300), Money.usdToCents(1000),
+                Money.usdToCents(1000), 0, 0);
+
+        analytics.setCategoryBudget("Supermercado", Money.usdToCents(200), "monthly");
+        analytics.setCategoryBudget("Café y Snacks", Money.usdToCents(30), "monthly");
+        analytics.setCategoryBudget("Entretenimiento", Money.usdToCents(50), "monthly");
+        analytics.setCategoryBudget("Transporte", Money.usdToCents(80), "monthly");
+
+        ledger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(340), "Supermercado", "", "Despensa", "2026-12-05T15:00:00Z", false, "", null);
+        ledger.recordTransaction("expense", ACC_CREDIT_ID, null, Money.usdToCents(135), "Entretenimiento", "", "Salidas", "2026-12-10T20:00:00Z", false, "", null);
+        for (int d = 1; d <= 10; d++) {
+            ledger.recordTransaction("expense", ACC_CASH_ID, null, Money.usdToCents(7.50), "Café y Snacks", "",
+                    "Café de tarde", String.format("2026-12-%02dT16:00:00Z", d), true, "", null);
+        }
+        ledger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(95), "Transporte", "", "Gasolina", "2026-12-12T08:00:00Z", false, "", null);
+
+        PeriodReport rep = analytics.getMonthlyReport(LocalDate.of(2026, 12, 15));
+        assertEq(Money.usdToCents(2000), rep.totalIncomeCents(), "Ingreso mensual equivalente");
+        assertEq(Money.usdToCents(645), rep.totalExpensesCents(), "Total gastado mes");
+        assertEq(3, rep.top3OverBudget().size(), "Top 3 excedidas");
+        assertEq(List.of("Supermercado", "Entretenimiento", "Café y Snacks"),
+                rep.top3OverBudget().stream().map(CategoryStatus::category).toList(), "Orden Top 3 por exceso USD");
+        assertEq(Money.usdToCents(667), rep.projectedNetSavingsCents(), "Ahorro neto proyectado exacto");
+        assertTrue(!rep.cutCandidates().isEmpty(), "Candidatos a recortar presentes");
+        assertEq("Café de tarde", rep.cutCandidates().get(0).productName(), "Prioriza gasto hormiga recurrente");
+    }
+
+    private static void testProductCrudAndComparator() throws Exception {
+        Database db = new Database(tempDb("cat.db"));
+        CatalogService cat = new CatalogService(db, "pc-test");
+
+        ProductRecord p1 = cat.createProduct("Arroz Precocido 5 lb", Money.usdToCents(4.85), "San Pedro", "Super Selectos", "5 lb", "2026-12-22", "manual");
+        ProductRecord p2 = cat.createProduct("Arroz precocido 5 lb", Money.usdToCents(4.10), "Oferta", "Despensa Familiar", "5 lb", "2026-12-23", "manual");
+        cat.createProduct("Arroz Precocido 5 lb", Money.usdToCents(4.45), "Regular", "Walmart", "5 lb", "2026-12-23", "manual");
+
+        // Editar
+        ProductRecord edited = cat.updateProduct(p1.id(), null, Money.usdToCents(4.95), "San Pedro actualizado", null, null, null);
+        assertEq(Money.usdToCents(4.95), edited.priceCents(), "Precio editado");
+        assertEq("San Pedro actualizado", edited.description(), "Descripción editada");
+
+        // Comparador
+        List<BasketComparison> comps = cat.compareBasket("arroz");
+        assertEq(1, comps.size(), "Agrupado en 1 comparación");
+        assertEq("Despensa Familiar", comps.get(0).cheapestStore(), "Más barata correcta");
+        assertEq(Money.usdToCents(0.85), comps.get(0).savingsCents(), "Ahorro exacto $0.85");
+
+        // Borrar
+        cat.deleteProduct(p2.id());
+        assertEq(2, cat.listProducts("", null).size(), "Producto borrado del listado activo");
+        assertEq("Walmart", cat.compareBasket("arroz").get(0).cheapestStore(), "Nueva cadena ganadora");
+
+        // Exportar e importar CSV
+        String csv = cat.exportCsv();
+        Database db2 = new Database(tempDb("cat2.db"));
+        CatalogService cat2 = new CatalogService(db2, "pc-import");
+        assertEq(2, cat2.importCsv(csv), "CSV importó 2 productos");
+    }
+
+    private static void testPayCycles() {
+        PayCycle c1 = PayCycle.compute("catorcenal", LocalDate.of(2026, 12, 23), 15, LocalDate.of(2026, 12, 11));
+        assertEq(LocalDate.of(2026, 12, 11), c1.startDate(), "Inicio catorcenal");
+        assertEq(LocalDate.of(2026, 12, 24), c1.endDate(), "Fin catorcenal");
+        assertEq(14, c1.totalDays(), "14 días exactos");
+
+        PayCycle cm = PayCycle.compute("mensual", LocalDate.of(2026, 12, 23), 15, LocalDate.of(2026, 12, 1));
+        assertEq(LocalDate.of(2026, 12, 15), cm.startDate(), "Inicio mensual corte 15");
+        assertEq(LocalDate.of(2027, 1, 14), cm.endDate(), "Fin mensual corte 15");
+    }
+
+    private static void testRealWorldCatorcenaCorrectionAndCashFlow() throws Exception {
+        Database db = new Database(tempDb("catorcena_real.db"));
+        LedgerService ledger = new LedgerService(db, "pc-test");
+        AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-test");
+
+        // 1. Usuario ingresa salario inicial de $500 y luego lo corrige a $520
+        ledger.saveOnboarding("Usuario", "catorcenal", 15, "2026-12-18",
+                Money.usdToCents(500.00), 0, Money.usdToCents(500.00), Money.usdToCents(500), 0, 0);
+
+        // 2. Corrige el salario de la catorcena de $500 -> $520 y ajusta saldo inicial de Débito a $520
+        String salId = ledger.listSalaryHistory().get(0).id();
+        ledger.correctSalaryRecord(salId, Money.usdToCents(520.00), "Corrección de salario catorcenal");
+        ledger.updateAccount(ACC_DEBIT_ID, null, Money.usdToCents(520.00), null);
+
+        // 3. Retira $20.00 de Débito a Efectivo (NO cuenta como gasto)
+        ledger.recordTransaction("transfer", ACC_DEBIT_ID, ACC_CASH_ID, Money.usdToCents(20.00),
+                "Transferencia", "", "Retiro de efectivo", "2026-12-23T10:00:00Z", false, "", null);
+
+        // 4. De esos $20 en efectivo gasta $3.50 en snack (Gasto Hormiga) y $1.50 en transporte
+        ledger.recordTransaction("expense", ACC_CASH_ID, null, Money.usdToCents(3.50),
+                "Café y Snacks", "", "Snack", "2026-12-23T11:00:00Z", true, "", null);
+        ledger.recordTransaction("expense", ACC_CASH_ID, null, Money.usdToCents(1.50),
+                "Transporte", "", "Transporte urbano", "2026-12-23T12:00:00Z", false, "", null);
+
+        BalancesSummary bal = ledger.getBalancesSummary();
+        assertEq(Money.usdToCents(500.00), bal.debitCents(), "Débito debe quedar exactamente en $500.00");
+        assertEq(Money.usdToCents(15.00), bal.cashCents(), "Efectivo debe quedar exactamente en $15.00 ($20 - $3.50 - $1.50)");
+        assertEq(Money.usdToCents(515.00), bal.liquidAvailableCents(), "Líquido total = $515.00");
+
+        CycleSummary cy = analytics.getCycleSummary(LocalDate.of(2026, 12, 23));
+        assertEq(Money.usdToCents(520.00), cy.totalIncomeCents(), "Ingreso de la catorcena = $520.00");
+        assertEq(Money.usdToCents(5.00), cy.totalExpensesCents(), "Gastado real = $5.00 (el retiro de $20 NO infló el gasto)");
+        assertEq(Money.usdToCents(3.50), cy.antExpensesCents(), "Gasto hormiga aislado = $3.50");
+        assertEq(Money.usdToCents(515.00), cy.availableInCycleCents(), "Disponible del ciclo = $515.00");
+
+        // También probar edición directa de un movimiento de ingreso mal digitado ($500 -> $520)
+        TransactionRecord wrongInc = ledger.recordTransaction("income", ACC_DEBIT_ID, null, Money.usdToCents(500.00),
+                "Ingresos", "", "Depósito catorcena siguiente", "2027-01-01T08:00:00Z", false, "", null);
+        TransactionRecord fixedInc = ledger.updateTransaction(wrongInc.id(), ACC_DEBIT_ID, null, Money.usdToCents(520.00),
+                "Ingresos", "", "Depósito catorcena siguiente", "2027-01-01T08:00:00Z", false, "Corregido de $500 a $520");
+        assertEq(Money.usdToCents(520.00), fixedInc.totalCents(), "Movimiento de ingreso editado exactamente a $520.00");
+    }
+
+    private static void testMultiCurrencySupport() throws Exception {
+        Database db = new Database(tempDb("fx.db"));
+        CurrencyService fx = new CurrencyService(db);
+        LedgerService ledger = new LedgerService(db, "pc-fx");
+
+        var all = fx.listAllWorldCurrencies();
+        assertTrue(all.size() >= 140, "Debe listar al menos 140 monedas ISO 4217 del mundo");
+        long eurCents = fx.convertCents(Money.usdToCents(100.00), "USD", "EUR");
+        assertTrue(eurCents > 5000 && eurCents < 15000, "Conversión USD->EUR coherente");
+
+        Profile p = ledger.saveOnboarding("Sofía", "EUR", "mensual", 1, "2026-12-01",
+                Money.usdToCents(2000), 0, Money.usdToCents(500), Money.usdToCents(1000), 0, 0);
+        assertEq("EUR", p.currency(), "Perfil acepta moneda EUR");
+        assertEq("EUR", Money.getActiveCurrencyCode(), "Moneda activa actualizada a EUR");
+        assertTrue(Money.formatUsd(Money.usdToCents(10)).startsWith("€"), "Formateo con símbolo €");
+
+        // Restaurar USD para pruebas siguientes
+        Money.setActiveCurrency("USD");
+    }
+
+    private static void testMonthlyAndAsymmetricQuincenaSalary() throws Exception {
+        Database db = new Database(tempDb("asym_sal.db"));
+        LedgerService ledger = new LedgerService(db, "pc-sal");
+        AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-sal");
+        ledger.saveOnboarding("Usuario", "USD", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(400.00), 0, Money.usdToCents(400.00), Money.usdToCents(500), 0, 0);
+
+        // Configurar salario base mensual $1,000 con 1ra quincena $400 -> 2da quincena = $600
+        ledger.updateProfileSettings("Usuario", "USD", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(1000.00), Money.usdToCents(400.00));
+
+        CycleSummary q1 = analytics.getCycleSummary(LocalDate.of(2026, 12, 10));
+        CycleSummary q2 = analytics.getCycleSummary(LocalDate.of(2026, 12, 23));
+        PeriodReport monthly = analytics.getMonthlyReport(LocalDate.of(2026, 12, 23));
+
+        assertEq(Money.usdToCents(400.00), q1.baseSalaryCents(), "1ra quincena debe ser exactamente $400");
+        assertEq(Money.usdToCents(600.00), q2.baseSalaryCents(), "2da quincena debe ser exactamente $600");
+        assertEq(Money.usdToCents(1000.00), monthly.totalIncomeCents(), "Ingreso mensual total = $1,000");
+
+        // Cambiar a ciclo mensual directo -> ciclo activo muestra $1,000 completos
+        ledger.updateProfileSettings("Usuario", "USD", "mensual", 1, "2026-12-01",
+                Money.usdToCents(1000.00), 0);
+        CycleSummary cyMonth = analytics.getCycleSummary(LocalDate.of(2026, 12, 23));
+        assertEq(Money.usdToCents(1000.00), cyMonth.baseSalaryCents(), "En ciclo mensual el ciclo activo muestra $1,000");
+    }
+
+    private static void testVaultSavingsPotsAndLanSync() throws Exception {
+        Database pcDb = new Database(tempDb("vault_pc.db"));
+        Database phoneDb = new Database(tempDb("vault_phone.db"));
+
+        LedgerService pcLedger = new LedgerService(pcDb, "pc-v");
+        VaultService pcVault = new VaultService(pcDb, pcLedger, "pc-v");
+        SyncService pcSync = new SyncService(pcDb, "pc-v", "PC");
+
+        LedgerService phLedger = new LedgerService(phoneDb, "and-v");
+        VaultService phVault = new VaultService(phoneDb, phLedger, "and-v");
+        SyncService phSync = new SyncService(phoneDb, "and-v", "Android");
+
+        pcLedger.saveOnboarding("Usuario", "USD", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(500), 0, Money.usdToCents(500), Money.usdToCents(500), 0, 0);
+
+        // Crea cuenta de ahorro aparte con $100.00 iniciales (NO toca Débito $500)
+        SavingsPot pot = pcVault.createPot("Cuenta de ahorros", "Banco aparte", Money.usdToCents(100.00), Money.usdToCents(500.00));
+        assertEq(Money.usdToCents(100.00), pot.currentBalanceCents(), "Cuenta de ahorro arranca con $100.00");
+        assertEq(Money.usdToCents(500.00), pcLedger.getBalancesSummary().debitCents(), "Débito diario intacto");
+
+        // Deposita $50.00 de ahorro del mes en esa cuenta (sin descontar de Débito)
+        pcVault.recordMovement(pot.id(), "deposit", Money.usdToCents(50.00), "Ahorro mensual", null, "2026-12-24T12:00:00Z");
+        VaultSummary vs = pcVault.getVaultSummary(LocalDate.of(2026, 12, 24));
+        assertEq(Money.usdToCents(150.00), vs.totalSavedCents(), "Total en Metas = $150.00");
+        assertEq(Money.usdToCents(50.00), vs.savedThisMonthCents(), "Ahorrado este mes = $50.00");
+
+        // Sincronizar por LAN hacia Android -> Android ve exactamente los $150.00 y $50.00 del mes
+        SyncService.syncTwoNodes(phSync, pcSync, "", "");
+        VaultSummary phVs = phVault.getVaultSummary(LocalDate.of(2026, 12, 24));
+        assertEq(Money.usdToCents(150.00), phVs.totalSavedCents(), "Android recibe exactamente $150.00 en Metas");
+        assertEq(1, phVs.pots().size(), "Android tiene la cuenta de ahorro sincronizada");
+    }
+
+    private static void testMultipleGoalsInsideOneChanchitoAndSync() throws Exception {
+        Database pcDb = new Database(tempDb("vault_goals_pc.db"));
+        Database phoneDb = new Database(tempDb("vault_goals_phone.db"));
+
+        LedgerService pcLedger = new LedgerService(pcDb, "pc-vg");
+        VaultService pcVault = new VaultService(pcDb, pcLedger, "pc-vg");
+        SyncService pcSync = new SyncService(pcDb, "pc-vg", "PC");
+
+        LedgerService phLedger = new LedgerService(phoneDb, "and-vg");
+        VaultService phVault = new VaultService(phoneDb, phLedger, "and-vg");
+        SyncService phSync = new SyncService(phoneDb, "and-vg", "Android");
+
+        pcLedger.saveOnboarding("Usuario", "USD", "mensual", 1, "2026-12-01",
+                Money.usdToCents(1000), 0, Money.usdToCents(1000), Money.usdToCents(500), 0, 0);
+
+        // 1 sola cuenta de ahorro con $100.00 iniciales
+        SavingsPot pot = pcVault.createPot("Cuenta de ahorros", "Banco aparte", Money.usdToCents(100.00), 0);
+
+        // 3 metas que dependen de esa misma cuenta de ahorro
+        SavingsGoal g1 = pcVault.createGoal(pot.id(), "Fondo de emergencia", Money.usdToCents(500.00), Money.usdToCents(50.00), "Prioridad");
+        SavingsGoal g2 = pcVault.createGoal(pot.id(), "Laptop", Money.usdToCents(200.00), Money.usdToCents(25.00), "");
+        pcVault.createGoal(pot.id(), "Viaje", Money.usdToCents(300.00), 0, "");
+
+        VaultSummary s1 = pcVault.getVaultSummary(LocalDate.of(2026, 12, 24));
+        SavingsPot p1 = s1.pots().get(0);
+        assertEq(3, p1.goals().size(), "La cuenta de ahorro tiene 3 metas");
+        assertEq(Money.usdToCents(1000.00), p1.targetCents(), "Meta total = suma de las 3 metas ($1000)");
+        assertEq(Money.usdToCents(75.00), p1.allocatedToGoalsCents(), "Asignado a metas = $75.00");
+        assertEq(Money.usdToCents(25.00), p1.unassignedCents(), "Saldo libre sin asignar = $25.00");
+
+        // Aporte de $75.00 dirigido específicamente a la meta "Laptop"
+        pcVault.recordMovement(pot.id(), g2.id(), "deposit", Money.usdToCents(75.00), "Aporte quincena", null, "2026-12-24T15:00:00Z");
+
+        VaultSummary s2 = pcVault.getVaultSummary(LocalDate.of(2026, 12, 24));
+        SavingsPot p2 = s2.pots().get(0);
+        assertEq(Money.usdToCents(175.00), p2.currentBalanceCents(), "Saldo de la cuenta sube a $175.00");
+        assertEq(Money.usdToCents(150.00), p2.allocatedToGoalsCents(), "Asignado total sube a $150.00");
+        assertEq(Money.usdToCents(25.00), p2.unassignedCents(), "Libre sin asignar sigue en $25.00");
+        SavingsGoal g2Updated = p2.goals().stream().filter(g -> g.id().equals(g2.id())).findFirst().orElseThrow();
+        assertEq(Money.usdToCents(100.00), g2Updated.allocatedCents(), "Meta Laptop sube a $100.00");
+        assertEq(50.0, g2Updated.progressPct(), "Meta Laptop al 50%");
+        assertEq("Laptop", s2.recentMovements().get(0).goalName(), "Movimiento etiquetado con la meta");
+
+        // Sync LAN -> Android recibe la cuenta y sus 3 metas intactas
+        SyncService.syncTwoNodes(phSync, pcSync, "", "");
+        VaultSummary phVs = phVault.getVaultSummary(LocalDate.of(2026, 12, 24));
+        assertEq(1, phVs.pots().size(), "Android tiene 1 cuenta de ahorro");
+        assertEq(3, phVs.pots().get(0).goals().size(), "Android tiene las 3 metas sincronizadas");
+        assertEq(Money.usdToCents(175.00), phVs.totalSavedCents(), "Android ve los $175.00 exactos");
+        assertEq(Money.usdToCents(50.00), phVs.pots().get(0).goals().stream().filter(g -> g.id().equals(g1.id())).findFirst().orElseThrow().allocatedCents(),
+                "Meta Emergencias sincronizada con $50.00");
+    }
+
+    private static void testHttpLanSyncServer() throws Exception {
+        Database db = new Database(tempDb("http_lan.db"));
+        DeviceConfig cfg = new DeviceConfig("pc-http-test", "PC-Test", "654321", 0);
+        SyncService sync = new SyncService(db, cfg.deviceId(), cfg.deviceName());
+        CatalogService cat = new CatalogService(db, cfg.deviceId());
+        LanSyncServer srv = new LanSyncServer(cfg, sync, cat, null);
+        srv.start("127.0.0.1", 0, false);
+
+        try {
+            int port = srv.getBoundPort();
+            HttpClient client = HttpClient.newHttpClient();
+
+            // Health check
+            HttpResponse<String> hResp = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/health")).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            assertEq(200, hResp.statusCode(), "Health HTTP 200");
+            assertTrue(hResp.body().contains("Java 21 LTS"), "Reporta motor Java 21");
+
+            // Sync desde Flutter simulado
+            String payload = JsonCodec.stringify(Map.of(
+                    "peer_device_id", "android-flutter-01",
+                    "peer_name", "Pixel Android",
+                    "pairing_token", "654321",
+                    "since_hlc", "",
+                    "changes", Map.of()
+            ));
+            HttpResponse<String> sResp = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/sync"))
+                            .header("Content-Type", "application/json")
+                            .header("X-Pairing-Token", "654321")
+                            .POST(HttpRequest.BodyPublishers.ofString(payload))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            assertEq(200, sResp.statusCode(), "POST /api/sync HTTP 200");
+            assertEq(1, sync.listPeers().size(), "Peer Android registrado tras sync");
+        } finally {
+            srv.stop();
+        }
+    }
+}

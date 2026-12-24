@@ -1,0 +1,85 @@
+package com.bovedalocal.ui;
+
+import com.bovedalocal.model.Ids;
+import com.bovedalocal.model.Models.AccountBalance;
+import com.bovedalocal.model.Money;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+
+/**
+ * Diálogo limpio estilo Apple para Bonos / Ingresos Extraordinarios auditados (dimensionado +10%, cero recortes).
+ */
+public final class BonusDialog extends JDialog {
+    private record AccOpt(String id, String label) {
+        @Override public String toString() { return label; }
+    }
+
+    public BonusDialog(Frame owner, AppContext ctx) {
+        super(owner, "Agregar Bono / Ingreso Extra", true);
+        var icons = BankingTheme.loadAppIcons();
+        if (!icons.isEmpty()) setIconImages(icons);
+
+        JPanel root = new JPanel(new BorderLayout(0, 16));
+        root.setBackground(BankingTheme.BG);
+        root.setBorder(new EmptyBorder(22, 26, 20, 26));
+
+        JPanel head = new JPanel(new GridLayout(2, 1, 0, 3));
+        head.setOpaque(false);
+        head.add(BankingTheme.sectionTitle("Nuevo Bono / Ingreso Extraordinario"));
+        head.add(BankingTheme.mutedLabel("Se suma al ahorro del ciclo actual sin alterar tu salario histórico."));
+        root.add(head, BorderLayout.NORTH);
+
+        JPanel form = BankingTheme.card(new GridBagLayout());
+
+        JTextField tfAmount = BankingTheme.textField(14);
+        JTextField tfDesc = BankingTheme.textField(18);
+        JComboBox<AccOpt> cbAcc = new JComboBox<>();
+        BankingTheme.styleCombo(cbAcc);
+        for (AccountBalance a : ctx.ledger.getBalancesSummary().accounts()) {
+            if (!"credit".equals(a.accountType())) {
+                cbAcc.addItem(new AccOpt(a.id(), a.name() + " (" + a.accountType() + ")"));
+            }
+        }
+        JTextField tfDate = BankingTheme.textField(14);
+        tfDate.setText(Ids.todayIso());
+        JTextField tfAudit = BankingTheme.textField(18);
+
+        BankingTheme.addFormRow(form, 0, "Monto (" + Money.getActiveCurrencyCode() + ")", tfAmount);
+        BankingTheme.addFormRow(form, 1, "Concepto", tfDesc);
+        BankingTheme.addFormRow(form, 2, "Cuenta destino", cbAcc);
+        BankingTheme.addFormRow(form, 3, "Fecha", tfDate);
+        BankingTheme.addFormRow(form, 4, "Nota de auditoría", tfAudit);
+        root.add(form, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        footer.setOpaque(false);
+        JButton btnCancel = BankingTheme.secondaryButton("Cancelar");
+        btnCancel.addActionListener(e -> dispose());
+        JButton btnSave = BankingTheme.primaryButton("Registrar Bono");
+        btnSave.addActionListener(e -> {
+            try {
+                long cents = Money.parseUsdToCents(tfAmount.getText());
+                AccOpt opt = (AccOpt) cbAcc.getSelectedItem();
+                ctx.ledger.recordBonus(
+                        cents,
+                        tfDesc.getText().trim(),
+                        opt != null ? opt.id() : null,
+                        tfDate.getText().trim() + "T12:00:00Z",
+                        tfAudit.getText().trim()
+                );
+                ctx.notifyDataChanged();
+                dispose();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        footer.add(btnCancel);
+        footer.add(btnSave);
+        root.add(footer, BorderLayout.SOUTH);
+
+        setContentPane(root);
+        BankingTheme.sizeDialogComfortably(this, owner, 520, 420);
+    }
+}

@@ -1,0 +1,70 @@
+# ==============================================================================
+# PersonalBank — .gitignore (Protección de datos privados, credenciales y builds)
+# ==============================================================================
+
+# --- 1. DATOS FINANCIEROS PRIVADOS Y CONFIGURACIONES DE DISPOSITIVO ---
+/data/
+/desktop-java/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+device_config.json
+**/device_config.json
+
+# --- 2. SECRETOS, CREDENCIALES, CLAVES DE FIRMA Y VARIABLES DE ENTORNO ---
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+**/key.properties
+**/google-services.json
+**/GoogleService-Info.plist
+secrets/
+
+# --- 3. RUTAS LOCALES DE WINDOWS / IDE / USUARIO (NO EXPONER RUTAS PERSONALES) ---
+**/local.properties
+**/.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.packages
+**/.pub-cache/
+**/.pub/
+
+# --- 4. BINARIOS COMPILADOS, INSTALADORES Y SALIDAS DE BUILD ---
+release/
+*.exe
+*.msi
+*.apk
+*.aab
+*.ipa
+desktop-java/out/
+desktop-java/dist/
+desktop-java/target/
+*.class
+mobile-flutter/build/
+mobile-flutter/.dart_tool/
+mobile-flutter/android/.gradle/
+mobile-flutter/android/app/debug/
+mobile-flutter/android/app/profile/
+mobile-flutter/android/app/release/
+mobile-flutter/android/captures/
+mobile-flutter/android/gradlew.log
+
+# --- 5. ARCHIVOS TEMPORALES Y DEL SISTEMA OPERATIVO ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak
+*.swp
+*~

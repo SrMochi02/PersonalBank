@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#D4AF37"/>
+    </linearGradient>
+    <linearGradient id="mintGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00F5D4"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <!-- iOS Squircle Background -->
+  <rect x="0" y="0" width="1024" height="1024" rx="229" ry="229" fill="url(#bgGrad)"/>
+  <!-- Outer Vault Ring -->
+  <circle cx="512" cy="540" r="280" fill="none" stroke="url(#goldGrad)" stroke-width="48"/>
+  <!-- Inner Vault Dial -->
+  <circle cx="512" cy="540" r="145" fill="none" stroke="url(#mintGrad)" stroke-width="32"/>
+  <circle cx="512" cy="540" r="56" fill="url(#goldGrad)"/>
+  <!-- Dial Notches -->
+  <line x1="512" y1="350" x2="512" y2="415" stroke="url(#goldGrad)" stroke-width="28" stroke-linecap="round"/>
+  <line x1="512" y1="665" x2="512" y2="730" stroke="url(#goldGrad)" stroke-width="28" stroke-linecap="round"/>
+  <line x1="322" y1="540" x2="387" y2="540" stroke="url(#goldGrad)" stroke-width="28" stroke-linecap="round"/>
+  <line x1="637" y1="540" x2="702" y2="540" stroke="url(#goldGrad)" stroke-width="28" stroke-linecap="round"/>
+  <!-- Savings Coin & Slot at Top -->
+  <rect x="422" y="210" width="180" height="36" rx="18" fill="#0F172A" stroke="url(#mintGrad)" stroke-width="10"/>
+  <circle cx="512" cy="175" r="58" fill="url(#mintGrad)"/>
+  <circle cx="512" cy="175" r="34" fill="none" stroke="#0F172A" stroke-width="8"/>
+</svg>
