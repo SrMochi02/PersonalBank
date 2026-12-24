@@ -50,6 +50,42 @@ class BovedaConst {
   ];
 }
 
+/// Representa un perfil independiente (persona) en el dispositivo, con su propia base SQLite aislada.
+class UserProfileSlot {
+  final String id;
+  final String label;
+  final String dbFile;
+  final int colorHex;
+
+  const UserProfileSlot({
+    required this.id,
+    required this.label,
+    required this.dbFile,
+    required this.colorHex,
+  });
+
+  UserProfileSlot copyWith({String? label, int? colorHex}) => UserProfileSlot(
+        id: id,
+        label: label ?? this.label,
+        dbFile: dbFile,
+        colorHex: colorHex ?? this.colorHex,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'db_file': dbFile,
+        'color_hex': colorHex,
+      };
+
+  factory UserProfileSlot.fromJson(Map<String, dynamic> json) => UserProfileSlot(
+        id: (json['id'] as String?) ?? 'default',
+        label: (json['label'] as String?) ?? 'Principal',
+        dbFile: (json['db_file'] as String?) ?? 'bovedalocal_android.db',
+        colorHex: ((json['color_hex'] as num?) ?? 0xFF007AFF).toInt(),
+      );
+}
+
 class Money {
   static String activeCode = 'USD';
   static String activeSymbol = '\$';

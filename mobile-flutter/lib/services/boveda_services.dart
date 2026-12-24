@@ -20,30 +20,171 @@ class BovedaRepository {
   String lastSyncHlc = '';
   String lastSyncAt = '';
 
+  List<UserProfileSlot> profileSlots = const [
+    UserProfileSlot(
+      id: 'default',
+      label: 'Principal',
+      dbFile: 'bovedalocal_android.db',
+      colorHex: 0xFF007AFF,
+    ),
+  ];
+  String activeProfileSlotId = 'default';
+
+  static const List<int> profileColors = [
+    0xFF007AFF, // Apple Blue
+    0xFF248A3D, // Apple Green
+    0xFF5856D6, // Apple Indigo
+    0xFFC26200, // Apple Amber
+    0xFF00838F, // Deep Teal
+    0xFFD81B60, // Rose
+  ];
+
+  UserProfileSlot get activeProfileSlot => profileSlots.firstWhere(
+        (s) => s.id == activeProfileSlotId,
+        orElse: () => profileSlots.first,
+      );
+
+  String _prefKey(String base) => activeProfileSlotId == 'default' ? base : 'profile_${activeProfileSlotId}_$base';
+
+  Future<void> _saveSlots(SharedPreferences prefs) async {
+    await prefs.setString(
+      'profile_slots_json',
+      jsonEncode(profileSlots.map((s) => s.toJson()).toList()),
+    );
+  }
+
   Future<void> init() async {
     if (_initialized) return;
     final prefs = await SharedPreferences.getInstance();
-    var id = prefs.getString('device_id');
+
+    final rawSlots = prefs.getString('profile_slots_json');
+    if (rawSlots != null && rawSlots.isNotEmpty) {
+      try {
+        final decoded = (jsonDecode(rawSlots) as List)
+            .map((e) => UserProfileSlot.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        if (decoded.isNotEmpty) profileSlots = decoded;
+      } catch (_) {}
+    } else {
+      profileSlots = [
+        const UserProfileSlot(
+          id: 'default',
+          label: 'Principal',
+          dbFile: 'bovedalocal_android.db',
+          colorHex: 0xFF007AFF,
+        ),
+      ];
+      await _saveSlots(prefs);
+    }
+
+    final savedActive = prefs.getString('active_profile_slot_id') ?? 'default';
+    activeProfileSlotId = profileSlots.any((s) => s.id == savedActive) ? savedActive : profileSlots.first.id;
+    final slot = activeProfileSlot;
+
+    await LocalDatabase.useDatabaseFile(slot.dbFile);
+
+    var id = prefs.getString(_prefKey('device_id'));
     if (id == null || id.isEmpty) {
       final rnd = Random.secure().nextInt(0x7FFFFFFF).toRadixString(16).padLeft(8, '0');
       id = 'android-$rnd';
-      await prefs.setString('device_id', id);
+      await prefs.setString(_prefKey('device_id'), id);
     }
     deviceId = id;
-    peerUrl = prefs.getString('peer_url') ?? '';
-    pairingToken = prefs.getString('pairing_token') ?? '';
-    lastSyncHlc = prefs.getString('last_sync_hlc') ?? '';
-    lastSyncAt = prefs.getString('last_sync_at') ?? '';
+    peerUrl = prefs.getString(_prefKey('peer_url')) ?? '';
+    pairingToken = prefs.getString(_prefKey('pairing_token')) ?? '';
+    lastSyncHlc = prefs.getString(_prefKey('last_sync_hlc')) ?? '';
+    lastSyncAt = prefs.getString(_prefKey('last_sync_at')) ?? '';
     await LocalDatabase.instance;
+
+    // Sincronizar etiqueta del perfil con el nombre real guardado en SQLite si aún es genérico
+    final prof = await getProfile();
+    final profName = (prof?['name'] as String?)?.trim() ?? '';
+    if (profName.isNotEmpty && (slot.label == 'Principal' || slot.label == 'Nuevo perfil')) {
+      profileSlots = profileSlots
+          .map((s) => s.id == slot.id ? s.copyWith(label: profName) : s)
+          .toList();
+      await _saveSlots(prefs);
+    }
     _initialized = true;
+  }
+
+  /// Cambia inmediatamente a otro perfil aislado (otra persona en el mismo celular).
+  Future<void> switchProfile(String slotId) async {
+    if (!profileSlots.any((s) => s.id == slotId)) return;
+    final prefs = await SharedPreferences.getInstance();
+    activeProfileSlotId = slotId;
+    await prefs.setString('active_profile_slot_id', slotId);
+    _initialized = false;
+    Money.setActiveCurrency('USD');
+    await init();
+  }
+
+  /// Crea un perfil nuevo completamente aislado para otra persona y cambia a él.
+  Future<UserProfileSlot> createProfileSlot(String label, {int? colorHex}) async {
+    final cleanLabel = label.trim().isEmpty ? 'Nuevo perfil' : label.trim();
+    final rnd = Random.secure().nextInt(0x7FFFFFFF).toRadixString(16).padLeft(8, '0');
+    final id = 'p_$rnd';
+    final chosenColor = colorHex ?? profileColors[profileSlots.length % profileColors.length];
+    final slot = UserProfileSlot(
+      id: id,
+      label: cleanLabel,
+      dbFile: 'personalbank_profile_$id.db',
+      colorHex: chosenColor,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    profileSlots = [...profileSlots, slot];
+    await _saveSlots(prefs);
+    await switchProfile(id);
+    return slot;
+  }
+
+  /// Renombra un perfil existente.
+  Future<void> renameProfileSlot(String slotId, String newLabel) async {
+    final clean = newLabel.trim();
+    if (clean.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    profileSlots = profileSlots.map((s) => s.id == slotId ? s.copyWith(label: clean) : s).toList();
+    await _saveSlots(prefs);
+    if (slotId == activeProfileSlotId) {
+      final db = await LocalDatabase.instance;
+      final cur = await getProfile();
+      if (cur != null) {
+        final copy = Map<String, Object?>.from(cur);
+        copy['name'] = clean;
+        copy['updated_hlc'] = Ids.nextHlc(deviceId);
+        copy['device_id'] = deviceId;
+        await _putAndTrack(db, 'profile', copy);
+      }
+    }
+  }
+
+  /// Elimina un perfil secundario y borra su base SQLite aislada (nunca permite borrar el último perfil).
+  Future<void> deleteProfileSlot(String slotId) async {
+    if (profileSlots.length <= 1) return;
+    final target = profileSlots.firstWhere((s) => s.id == slotId, orElse: () => profileSlots.first);
+    final prefs = await SharedPreferences.getInstance();
+    final remaining = profileSlots.where((s) => s.id != slotId).toList();
+    profileSlots = remaining;
+    await _saveSlots(prefs);
+
+    if (activeProfileSlotId == slotId) {
+      await switchProfile(remaining.first.id);
+    }
+
+    await LocalDatabase.deleteDatabaseFile(target.dbFile);
+    if (slotId != 'default') {
+      for (final k in ['device_id', 'peer_url', 'pairing_token', 'last_sync_hlc', 'last_sync_at']) {
+        await prefs.remove('profile_${slotId}_$k');
+      }
+    }
   }
 
   Future<void> saveLanConfig(String url, String pin) async {
     final prefs = await SharedPreferences.getInstance();
     peerUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
     pairingToken = pin.trim();
-    await prefs.setString('peer_url', peerUrl);
-    await prefs.setString('pairing_token', pairingToken);
+    await prefs.setString(_prefKey('peer_url'), peerUrl);
+    await prefs.setString(_prefKey('pairing_token'), pairingToken);
   }
 
   Future<void> _putAndTrack(Database db, String table, Map<String, Object?> row) async {
@@ -115,6 +256,12 @@ class BovedaRepository {
       'device_id': deviceId,
       'deleted_at': null,
     });
+
+    final prefs = await SharedPreferences.getInstance();
+    profileSlots = profileSlots
+        .map((s) => s.id == activeProfileSlotId ? s.copyWith(label: name.trim()) : s)
+        .toList();
+    await _saveSlots(prefs);
 
     final accs = [
       (BovedaConst.accCashId, 'Efectivo', 'cash', cashCents, 0),
@@ -931,8 +1078,17 @@ class BovedaRepository {
     final prefs = await SharedPreferences.getInstance();
     lastSyncHlc = (data['server_hlc'] as String?) ?? lastSyncHlc;
     lastSyncAt = (data['synced_at'] as String?) ?? Ids.nowIso();
-    await prefs.setString('last_sync_hlc', lastSyncHlc);
-    await prefs.setString('last_sync_at', lastSyncAt);
+    await prefs.setString(_prefKey('last_sync_hlc'), lastSyncHlc);
+    await prefs.setString(_prefKey('last_sync_at'), lastSyncAt);
+
+    final syncedProf = await getProfile();
+    final syncedName = (syncedProf?['name'] as String?)?.trim() ?? '';
+    if (syncedName.isNotEmpty) {
+      profileSlots = profileSlots
+          .map((s) => s.id == activeProfileSlotId ? s.copyWith(label: syncedName) : s)
+          .toList();
+      await _saveSlots(prefs);
+    }
 
     return {
       'pushed': pushedKeys.length,

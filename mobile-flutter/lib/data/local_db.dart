@@ -1,14 +1,39 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-/// Base SQLite local en Android (esquema 1:1 con desktop-java/Database.java).
+/// Base SQLite local en Android (esquema 1:1 con desktop-java/Database.java) con aislamiento por perfil.
 class LocalDatabase {
   static Database? _instance;
+  static String _activeDbFile = 'bovedalocal_android.db';
+
+  static String get activeDbFile => _activeDbFile;
+
+  /// Cambia a la base de datos SQLite de otro perfil, cerrando limpiamente la conexión anterior.
+  static Future<void> useDatabaseFile(String dbFileName) async {
+    final next = dbFileName.trim().isEmpty ? 'bovedalocal_android.db' : dbFileName.trim();
+    if (_activeDbFile == next && _instance != null) return;
+    if (_instance != null) {
+      await _instance!.close();
+      _instance = null;
+    }
+    _activeDbFile = next;
+  }
+
+  /// Elimina físicamente la base de datos de un perfil secundario borrado.
+  static Future<void> deleteDatabaseFile(String dbFileName) async {
+    if (dbFileName == _activeDbFile && _instance != null) {
+      await _instance!.close();
+      _instance = null;
+    }
+    final dir = await getDatabasesPath();
+    final path = p.join(dir, dbFileName);
+    await deleteDatabase(path);
+  }
 
   static Future<Database> get instance async {
     if (_instance != null) return _instance!;
     final dir = await getDatabasesPath();
-    final path = p.join(dir, 'bovedalocal_android.db');
+    final path = p.join(dir, _activeDbFile);
     _instance = await openDatabase(
       path,
       version: 4,

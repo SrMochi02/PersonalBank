@@ -32,8 +32,9 @@
    - Capacidad de ahorro semanal y mensual, **ahorro neto proyectado**, **Top 3 categorías excedidas** contra presupuesto y listado candidato de gastos a recortar.
 5. **Catálogo Manual de Productos (CRUD) y Comparador de Canasta**:
    - Registro manual de productos, precios, supermercados y respaldo/importación **CSV** (sin web scraping).
-6. **Sincronización LAN Privada (PC ↔ Android)**:
+6. **Sincronización LAN Privada (PC ↔ Android) y Multi-Perfil en Android**:
    - Sin nube ni cuentas externas: sincronización directa en tu Wi-Fi doméstico protegida por **PIN de 6 dígitos**, con visor humano de diferencias ante ediciones simultáneas.
+   - **Perfiles independientes en el mismo celular**: permite crear y alternar entre perfiles de distintas personas con bases SQLite y configuraciones 100% aisladas.
 
 ---
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bovedalocal_mobile/core/models.dart';
@@ -6,7 +7,13 @@ import 'package:bovedalocal_mobile/services/boveda_services.dart';
 
 class _FakeRepo extends BovedaRepository {
   final bool hasProfile;
-  _FakeRepo({this.hasProfile = false});
+  _FakeRepo({this.hasProfile = false}) {
+    profileSlots = const [
+      UserProfileSlot(id: 'default', label: 'Carlos', dbFile: 'bovedalocal_android.db', colorHex: 0xFF007AFF),
+      UserProfileSlot(id: 'p_other', label: 'María', dbFile: 'personalbank_profile_p_other.db', colorHex: 0xFF248A3D),
+    ];
+    activeProfileSlotId = 'default';
+  }
 
   @override
   Future<void> init() async {
@@ -14,10 +21,15 @@ class _FakeRepo extends BovedaRepository {
   }
 
   @override
+  Future<void> switchProfile(String slotId) async {
+    activeProfileSlotId = slotId;
+  }
+
+  @override
   Future<Map<String, Object?>?> getProfile() async => hasProfile
       ? {
           'id': BovedaConst.defaultProfileId,
-          'name': 'Carlos',
+          'name': activeProfileSlotId == 'p_other' ? 'María' : 'Carlos',
           'currency': 'USD',
           'cycle_type': 'catorcenal',
           'cutoff_day': 15,
@@ -147,5 +159,25 @@ void main() {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('Switches between multiple isolated user profiles cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = _FakeRepo(hasProfile: true);
+    await repo.init();
+    await tester.pumpWidget(BovedaLocalApp(repo: repo));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Hola, Carlos'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('profile_switcher_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cambiar de Perfil'), findsOneWidget);
+    expect(find.text('María'), findsOneWidget);
+
+    await tester.tap(find.text('María'));
+    await tester.pumpAndSettle();
+    expect(repo.activeProfileSlotId, 'p_other');
+    expect(find.textContaining('Hola, María'), findsOneWidget);
   });
 }

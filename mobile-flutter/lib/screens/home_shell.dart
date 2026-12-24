@@ -199,7 +199,11 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
     if (_needsOnboarding) {
-      return _OnboardingView(repo: widget.repo, onDone: _reload);
+      return _OnboardingView(
+        repo: widget.repo,
+        onDone: _reload,
+        onSwitchProfile: widget.repo.profileSlots.length > 1 ? _showProfileSwitcherSheet : null,
+      );
     }
 
     final pages = [
@@ -212,6 +216,9 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     final titles = ['Resumen', 'Metas', 'Libro Mayor', 'Análisis', 'Canasta', 'Sync y Perfil'];
+    final activeSlot = widget.repo.activeProfileSlot;
+    final displayProfileName = _userName.isNotEmpty ? _userName : activeSlot.label;
+    final initial = displayProfileName.trim().isNotEmpty ? displayProfileName.trim().substring(0, 1).toUpperCase() : 'P';
 
     return Scaffold(
       appBar: AppBar(
@@ -223,27 +230,72 @@ class _HomeShellState extends State<HomeShell> {
               child: Image.asset('assets/icons/app_icon.png', width: 30, height: 30),
             ),
             const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titles[_tab],
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: _Ios.ink),
-                ),
-                if (_userName.isNotEmpty && _tab == 0)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    'Hola, $_userName · ${Money.activeCode}',
-                    style: const TextStyle(fontSize: 11.5, color: _Ios.muted, fontWeight: FontWeight.w500),
+                    titles[_tab],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: _Ios.ink),
                   ),
-              ],
+                  if (displayProfileName.isNotEmpty && _tab == 0)
+                    Text(
+                      'Hola, $displayProfileName · ${Money.activeCode}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, color: _Ios.muted, fontWeight: FontWeight.w500),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
         actions: [
+          // Selector rápido de perfil (multi-persona en el mismo celular)
+          GestureDetector(
+            key: const Key('profile_switcher_btn'),
+            onTap: _showProfileSwitcherSheet,
+            child: Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.fromLTRB(5, 4, 8, 4),
+              decoration: BoxDecoration(
+                color: _Ios.card,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _Ios.border, width: 0.8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 11,
+                    backgroundColor: Color(activeSlot.colorHex),
+                    child: Text(
+                      initial,
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 74),
+                    child: Text(
+                      displayProfileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _Ios.ink),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(CupertinoIcons.chevron_down, size: 11, color: _Ios.subtle),
+                ],
+              ),
+            ),
+          ),
           GestureDetector(
             onTap: () => setState(() => _tab = 5),
             child: Container(
-              margin: const EdgeInsets.only(right: 16),
+              margin: const EdgeInsets.only(right: 14),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: _tab == 5 ? _Ios.blueSoft : (_pendingSync > 0 ? _Ios.amberSoft : _Ios.greenSoft),
@@ -259,7 +311,7 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    _pendingSync > 0 ? '$_pendingSync pend.' : 'Sync',
+                    _pendingSync > 0 ? '$_pendingSync' : 'Sync',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -1448,6 +1500,92 @@ class _HomeShellState extends State<HomeShell> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
+        // Tarjeta Perfiles independientes (varias personas en este mismo celular)
+        _iosCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _iconBadge(CupertinoIcons.person_2_fill, _Ios.indigo, _Ios.indigoSoft),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Perfiles en este Celular', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                        Text(
+                          '${widget.repo.profileSlots.length} ${widget.repo.profileSlots.length == 1 ? "perfil activo" : "perfiles separados"} · Datos 100% independientes',
+                          style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ...widget.repo.profileSlots.map((slot) {
+                final active = slot.id == widget.repo.activeProfileSlotId;
+                final ini = slot.label.trim().isNotEmpty ? slot.label.trim().substring(0, 1).toUpperCase() : 'P';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Material(
+                    color: active ? _Ios.blueSoft : _Ios.bg,
+                    borderRadius: BorderRadius.circular(13),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      dense: true,
+                      onTap: active
+                          ? null
+                          : () async {
+                              await widget.repo.switchProfile(slot.id);
+                              setState(() {
+                                _tab = 0;
+                                _loading = true;
+                              });
+                              await _reload();
+                              _toast('Perfil cambiado a ${slot.label}');
+                            },
+                      leading: CircleAvatar(
+                        radius: 17,
+                        backgroundColor: Color(slot.colorHex),
+                        child: Text(ini, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+                      ),
+                      title: Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                      subtitle: Text(
+                        active ? 'Perfil activo ahora' : 'Toca para cambiar a este perfil',
+                        style: TextStyle(fontSize: 11.5, color: active ? _Ios.blue : _Ios.muted),
+                      ),
+                      trailing: active
+                          ? const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.blue, size: 20)
+                          : const Icon(CupertinoIcons.chevron_right, color: _Ios.subtle, size: 16),
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _showCreateProfileSheet,
+                      icon: const Icon(CupertinoIcons.person_add_solid, size: 17),
+                      label: const Text('Agregar otro perfil'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: _showProfileSwitcherSheet,
+                    child: const Text('Gestionar'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
         // Tarjeta Salario Mensual / Quincenas desiguales
         _iosCard(
           padding: const EdgeInsets.all(18),
@@ -1559,6 +1697,185 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _showProfileSwitcherSheet() async {
+    await _showIosSheet(
+      StatefulBuilder(
+        builder: (ctx, setS) {
+          final slots = widget.repo.profileSlots;
+          final activeId = widget.repo.activeProfileSlotId;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Cambiar de Perfil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              const Text(
+                'Cada persona tiene sus propias cuentas, gastos, metas y sincronización totalmente separadas.',
+                style: TextStyle(color: _Ios.muted, fontSize: 12.5),
+              ),
+              const SizedBox(height: 14),
+              ...slots.map((slot) {
+                final isActive = slot.id == activeId;
+                final ini = slot.label.trim().isNotEmpty ? slot.label.trim().substring(0, 1).toUpperCase() : 'P';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: isActive ? _Ios.blueSoft : _Ios.bg,
+                    borderRadius: BorderRadius.circular(14),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      onTap: () async {
+                        if (isActive) {
+                          Navigator.pop(ctx);
+                          return;
+                        }
+                        Navigator.pop(ctx);
+                        setState(() => _loading = true);
+                        await widget.repo.switchProfile(slot.id);
+                        setState(() => _tab = 0);
+                        await _reload();
+                        _toast('Cambiaste al perfil de ${slot.label}');
+                      },
+                      leading: CircleAvatar(
+                        radius: 19,
+                        backgroundColor: Color(slot.colorHex),
+                        child: Text(ini, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+                      ),
+                      title: Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      subtitle: Text(
+                        isActive ? 'Activo ahora' : 'Toca para entrar',
+                        style: TextStyle(fontSize: 12, color: isActive ? _Ios.blue : _Ios.muted),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isActive)
+                            const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.blue, size: 22),
+                          if (slots.length > 1)
+                            IconButton(
+                              tooltip: 'Eliminar perfil',
+                              icon: const Icon(CupertinoIcons.trash, size: 18, color: _Ios.red),
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (dCtx) => AlertDialog(
+                                    title: Text('¿Eliminar perfil "${slot.label}"?'),
+                                    content: const Text(
+                                      'Se borrarán únicamente los datos guardados en este celular para este perfil. Los demás perfiles quedan intactos.',
+                                    ),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Cancelar')),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(backgroundColor: _Ios.red),
+                                        onPressed: () => Navigator.pop(dCtx, true),
+                                        child: const Text('Eliminar'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true) return;
+                                await widget.repo.deleteProfileSlot(slot.id);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                setState(() {
+                                  _tab = 0;
+                                  _loading = true;
+                                });
+                                await _reload();
+                                _toast('Perfil "${slot.label}" eliminado');
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showCreateProfileSheet();
+                  },
+                  icon: const Icon(CupertinoIcons.person_add_solid, size: 18),
+                  label: const Text('Agregar otro perfil / persona'),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showCreateProfileSheet() async {
+    final nameCtrl = TextEditingController();
+    var selectedColor = BovedaRepository.profileColors[widget.repo.profileSlots.length % BovedaRepository.profileColors.length];
+
+    await _showIosSheet(
+      StatefulBuilder(
+        builder: (ctx, setS) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Nuevo Perfil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const Text(
+              'Ideal para llevar las finanzas de otra persona (pareja, familiar o negocio) en el mismo celular sin mezclar datos.',
+              style: TextStyle(color: _Ios.muted, fontSize: 12.5),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Nombre del perfil o persona',
+                hintText: 'Ej. María, Familia, Negocio…',
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text('Color del avatar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: BovedaRepository.profileColors.map((hex) {
+                final chosen = hex == selectedColor;
+                return GestureDetector(
+                  onTap: () => setS(() => selectedColor = hex),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: Color(hex),
+                      shape: BoxShape.circle,
+                      border: chosen ? Border.all(color: _Ios.ink, width: 3) : null,
+                    ),
+                    child: chosen ? const Icon(CupertinoIcons.checkmark, color: Colors.white, size: 18) : null,
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () async {
+                  final label = nameCtrl.text.trim();
+                  if (label.isEmpty) return;
+                  Navigator.pop(ctx);
+                  setState(() => _loading = true);
+                  await widget.repo.createProfileSlot(label, colorHex: selectedColor);
+                  setState(() => _tab = 0);
+                  await _reload();
+                  _toast('Perfil "$label" creado. Configúralo o sincronízalo.');
+                },
+                child: const Text('Crear y entrar a este perfil'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2219,7 +2536,8 @@ class _HomeShellState extends State<HomeShell> {
 class _OnboardingView extends StatefulWidget {
   final BovedaRepository repo;
   final VoidCallback onDone;
-  const _OnboardingView({required this.repo, required this.onDone});
+  final VoidCallback? onSwitchProfile;
+  const _OnboardingView({required this.repo, required this.onDone, this.onSwitchProfile});
 
   @override
   State<_OnboardingView> createState() => _OnboardingViewState();
@@ -2243,6 +2561,11 @@ class _OnboardingViewState extends State<_OnboardingView> {
     super.initState();
     _lanUrl = TextEditingController(text: widget.repo.peerUrl);
     _lanPin = TextEditingController(text: widget.repo.pairingToken);
+    final slotLabel = widget.repo.activeProfileSlot.label;
+    if (slotLabel.isNotEmpty && slotLabel != 'Principal' && slotLabel != 'Nuevo perfil') {
+      _name.text = slotLabel;
+      _showManualForm = true;
+    }
   }
 
   void _msg(String text, {bool error = false}) {
@@ -2300,8 +2623,19 @@ class _OnboardingViewState extends State<_OnboardingView> {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
           children: [
+            if (widget.onSwitchProfile != null) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: widget.onSwitchProfile,
+                  icon: const Icon(CupertinoIcons.person_2_fill, size: 16),
+                  label: Text('Perfil: ${widget.repo.activeProfileSlot.label} · Cambiar'),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Center(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(20),
