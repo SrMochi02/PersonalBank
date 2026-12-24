@@ -404,17 +404,18 @@ public final class AcceptanceTests {
         pcLedger.saveOnboarding("Usuario", "USD", "mensual", 1, "2026-12-01",
                 Money.usdToCents(1000), 0, Money.usdToCents(1000), Money.usdToCents(500), 0, 0);
 
-        // 1 sola cuenta de ahorro con $100.00 iniciales
-        SavingsPot pot = pcVault.createPot("Cuenta de ahorros", "Banco aparte", Money.usdToCents(100.00), 0);
+        // 1 sola cuenta de ahorro que nace con $100.00 iniciales y una 1ra meta de $500.00 ("Fondo de emergencia")
+        SavingsPot pot = pcVault.createPot("Fondo de emergencia", "Banco aparte", Money.usdToCents(100.00), Money.usdToCents(500.00));
+        assertEq(1, pot.goals().size(), "La cuenta que nace con meta inicial ya tiene su 1ra meta preservada");
+        SavingsGoal g1 = pcVault.updateGoal(pot.goals().get(0).id(), "Fondo de emergencia", Money.usdToCents(500.00), Money.usdToCents(50.00), "Prioridad");
 
-        // 3 metas que dependen de esa misma cuenta de ahorro
-        SavingsGoal g1 = pcVault.createGoal(pot.id(), "Fondo de emergencia", Money.usdToCents(500.00), Money.usdToCents(50.00), "Prioridad");
+        // Agregar 2 nuevas metas adicionales SIN modificar ni reemplazar la 1ra meta
         SavingsGoal g2 = pcVault.createGoal(pot.id(), "Laptop", Money.usdToCents(200.00), Money.usdToCents(25.00), "");
         pcVault.createGoal(pot.id(), "Viaje", Money.usdToCents(300.00), 0, "");
 
         VaultSummary s1 = pcVault.getVaultSummary(LocalDate.of(2026, 12, 24));
         SavingsPot p1 = s1.pots().get(0);
-        assertEq(3, p1.goals().size(), "La cuenta de ahorro tiene 3 metas");
+        assertEq(3, p1.goals().size(), "Agregar nuevas metas suma 3 metas en total sin reemplazar la existente");
         assertEq(Money.usdToCents(1000.00), p1.targetCents(), "Meta total = suma de las 3 metas ($1000)");
         assertEq(Money.usdToCents(75.00), p1.allocatedToGoalsCents(), "Asignado a metas = $75.00");
         assertEq(Money.usdToCents(25.00), p1.unassignedCents(), "Saldo libre sin asignar = $25.00");

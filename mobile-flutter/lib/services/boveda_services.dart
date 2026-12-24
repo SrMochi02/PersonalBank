@@ -713,7 +713,7 @@ class BovedaRepository {
     return out;
   }
 
-  // ---------------- LA BÓVEDA (CHANCHITOS / OTRAS CUENTAS DE AHORRO) ----------------
+  // ---------------- METAS (CUENTAS DE AHORRO Y OBJETIVOS) ----------------
   Future<void> upsertSavingsPot({
     String? id,
     required String name,
@@ -723,18 +723,62 @@ class BovedaRepository {
   }) async {
     final db = await LocalDatabase.instance;
     final ts = Ids.nowIso();
+    final isNew = id == null;
     final recId = id ?? Ids.uuidV7();
     await _putAndTrack(db, 'savings_pots', {
       'id': recId,
       'name': name.trim(),
       'location_note': locationNote.trim(),
       'opening_balance_cents': openingBalanceCents < 0 ? 0 : openingBalanceCents,
-      'target_cents': targetCents < 0 ? 0 : targetCents,
+      'target_cents': isNew ? 0 : (targetCents < 0 ? 0 : targetCents),
       'created_at': ts,
       'updated_hlc': Ids.nextHlc(deviceId),
       'device_id': deviceId,
       'deleted_at': null,
     });
+    if (isNew && targetCents > 0) {
+      await _putAndTrack(db, 'savings_goals', {
+        'id': Ids.uuidV7(),
+        'pot_id': recId,
+        'name': name.trim(),
+        'target_cents': targetCents,
+        'allocated_cents': 0,
+        'note': '',
+        'created_at': ts,
+        'updated_hlc': Ids.nextHlc(deviceId),
+        'device_id': deviceId,
+        'deleted_at': null,
+      });
+    }
+  }
+
+  Future<void> _preserveLegacyPotTarget(Database db, String potId) async {
+    final pRows = await db.query('savings_pots', where: 'id = ? AND deleted_at IS NULL', whereArgs: [potId]);
+    if (pRows.isEmpty) return;
+    final pot = pRows.first;
+    final legacyTarget = ((pot['target_cents'] as num?) ?? 0).toInt();
+    if (legacyTarget <= 0) return;
+
+    final existingGoals = await db.query('savings_goals', where: 'pot_id = ?', whereArgs: [potId]);
+    if (existingGoals.isEmpty) {
+      await _putAndTrack(db, 'savings_goals', {
+        'id': Ids.uuidV7(),
+        'pot_id': potId,
+        'name': (pot['name'] as String?) ?? 'Meta inicial',
+        'target_cents': legacyTarget,
+        'allocated_cents': 0,
+        'note': '',
+        'created_at': (pot['created_at'] as String?) ?? Ids.nowIso(),
+        'updated_hlc': Ids.nextHlc(deviceId),
+        'device_id': deviceId,
+        'deleted_at': null,
+      });
+    }
+    final copy = Map<String, Object?>.from(pot);
+    copy['target_cents'] = 0;
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'savings_pots', copy);
   }
 
   Future<void> deleteSavingsPot(String potId) async {
@@ -784,6 +828,8 @@ class BovedaRepository {
       if (existing.isNotEmpty) {
         createdAt = (existing.first['created_at'] as String?) ?? ts;
       }
+    } else {
+      await _preserveLegacyPotTarget(db, potId);
     }
     await _putAndTrack(db, 'savings_goals', {
       'id': recId,
@@ -877,6 +923,10 @@ class BovedaRepository {
 
   Future<Map<String, dynamic>> getVaultSummary() async {
     final db = await LocalDatabase.instance;
+    final legacyPots = await db.query('savings_pots', where: 'deleted_at IS NULL AND target_cents > 0');
+    for (final lp in legacyPots) {
+      await _preserveLegacyPotTarget(db, lp['id'] as String);
+    }
     final potsRaw = await db.query('savings_pots', where: 'deleted_at IS NULL', orderBy: 'created_at ASC');
     final goalsRaw = await db.query('savings_goals', where: 'deleted_at IS NULL', orderBy: 'created_at ASC');
     final movesRaw = await db.query('savings_movements', where: 'deleted_at IS NULL', orderBy: 'occurred_at DESC, created_at DESC');
@@ -944,7 +994,7 @@ class BovedaRepository {
       final potGoals = goalsByPot[id] ?? [];
       final goalsTargetSum = potGoals.fold<int>(0, (s, g) => s + ((g['target_cents'] as int?) ?? 0));
       final allocatedSum = potGoals.fold<int>(0, (s, g) => s + ((g['allocated_cents'] as int?) ?? 0));
-      final effTarget = potGoals.isNotEmpty ? goalsTargetSum : ownTarget;
+      final effTarget = ownTarget + goalsTargetSum;
       totalSaved += bal;
       savedMonth += d[2];
       totalTarget += effTarget;

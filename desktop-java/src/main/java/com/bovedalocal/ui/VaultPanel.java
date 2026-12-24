@@ -122,6 +122,11 @@ public final class VaultPanel extends JPanel {
         potsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         potsTable.getColumnModel().getColumn(0).setMinWidth(0);
         potsTable.getColumnModel().getColumn(0).setMaxWidth(0);
+        potsTable.getColumnModel().getColumn(1).setPreferredWidth(185);
+        potsTable.getColumnModel().getColumn(2).setPreferredWidth(72);
+        potsTable.getColumnModel().getColumn(3).setPreferredWidth(80);
+        potsTable.getColumnModel().getColumn(4).setPreferredWidth(92);
+        potsTable.getColumnModel().getColumn(5).setPreferredWidth(92);
         potsTable.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
         potsTable.getColumnModel().getColumn(4).setCellRenderer(BankingTheme.rightMonoRenderer());
         potsTable.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
@@ -164,6 +169,11 @@ public final class VaultPanel extends JPanel {
         goalsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         goalsTable.getColumnModel().getColumn(0).setMinWidth(0);
         goalsTable.getColumnModel().getColumn(0).setMaxWidth(0);
+        goalsTable.getColumnModel().getColumn(1).setPreferredWidth(190);
+        goalsTable.getColumnModel().getColumn(2).setPreferredWidth(88);
+        goalsTable.getColumnModel().getColumn(3).setPreferredWidth(88);
+        goalsTable.getColumnModel().getColumn(4).setPreferredWidth(88);
+        goalsTable.getColumnModel().getColumn(5).setPreferredWidth(62);
         goalsTable.getColumnModel().getColumn(2).setCellRenderer(BankingTheme.rightMonoRenderer());
         goalsTable.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
         goalsTable.getColumnModel().getColumn(4).setCellRenderer(BankingTheme.rightMonoRenderer());
@@ -241,7 +251,9 @@ public final class VaultPanel extends JPanel {
         BankingTheme.addFormRow(form, 0, "Nombre (ej. Cuenta de ahorros)", tfName);
         BankingTheme.addFormRow(form, 1, "Dónde está guardado (ej. Banco, efectivo)", tfLoc);
         BankingTheme.addFormRow(form, 2, "Lo que ya tienes guardado hoy (" + Money.getActiveCurrencyCode() + ")", tfOpen);
-        BankingTheme.addFormRow(form, 3, "Meta general opcional (si no usarás submetas)", tfTarget);
+        if (existing == null) {
+            BankingTheme.addFormRow(form, 3, "Primera meta opcional (" + Money.getActiveCurrencyCode() + ")", tfTarget);
+        }
         root.add(form, BorderLayout.CENTER);
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
@@ -290,9 +302,14 @@ public final class VaultPanel extends JPanel {
 
         JPanel head = new JPanel(new GridLayout(2, 1, 0, 3));
         head.setOpaque(false);
-        head.add(BankingTheme.sectionTitle(existing == null ? "Agregar Meta dentro de «" + pot.name() + "»" : "Editar meta «" + existing.name() + "»"));
+        head.add(BankingTheme.sectionTitle(existing == null
+                ? "Agregar Nueva Meta a «" + pot.name() + "»"
+                : "Editar meta «" + existing.name() + "»"));
         long freeForThis = pot.unassignedCents() + (existing != null ? existing.allocatedCents() : 0);
-        head.add(BankingTheme.mutedLabel("Saldo total de la cuenta: " + Money.formatUsd(pot.currentBalanceCents())
+        String countHint = existing == null && !pot.goals().isEmpty()
+                ? "Se sumará a tus " + pot.goals().size() + (pot.goals().size() == 1 ? " meta actual" : " metas actuales") + " · "
+                : "";
+        head.add(BankingTheme.mutedLabel(countHint + "Saldo cuenta: " + Money.formatUsd(pot.currentBalanceCents())
                 + " · Libre para asignar: " + Money.formatUsd(Math.max(0, freeForThis))));
         root.add(head, BorderLayout.NORTH);
 

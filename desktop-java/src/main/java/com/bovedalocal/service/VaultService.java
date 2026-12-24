@@ -31,21 +31,44 @@ public final class VaultService {
 
         String id = Ids.uuidV7();
         String ts = Ids.nowIso();
-        try (Connection conn = db.open();
-             PreparedStatement ps = conn.prepareStatement(
-                     "INSERT INTO savings_pots (id,name,location_note,opening_balance_cents,target_cents,created_at,updated_hlc,device_id,deleted_at) " +
-                             "VALUES (?,?,?,?,?,?,?,?,NULL)")) {
-            ps.setString(1, id);
-            ps.setString(2, name.trim());
-            ps.setString(3, locationNote == null ? "" : locationNote.trim());
-            ps.setLong(4, openingBalanceCents);
-            ps.setLong(5, targetCents);
-            ps.setString(6, ts);
-            ps.setString(7, Ids.nextHlc(deviceId));
-            ps.setString(8, deviceId);
-            ps.executeUpdate();
+        try (Connection conn = db.open()) {
+            conn.setAutoCommit(false);
+            try {
+                // Si la cuenta nace con una meta inicial (> 0), se crea directamente como la 1.ª meta en savings_goals
+                // para que luego "+ Nueva Meta" SIEMPRE agregue metas adicionales sin reemplazar la primera.
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO savings_pots (id,name,location_note,opening_balance_cents,target_cents,created_at,updated_hlc,device_id,deleted_at) " +
+                                "VALUES (?,?,?,?,0,?,?,?,NULL)")) {
+                    ps.setString(1, id);
+                    ps.setString(2, name.trim());
+                    ps.setString(3, locationNote == null ? "" : locationNote.trim());
+                    ps.setLong(4, openingBalanceCents);
+                    ps.setString(5, ts);
+                    ps.setString(6, Ids.nextHlc(deviceId));
+                    ps.setString(7, deviceId);
+                    ps.executeUpdate();
+                }
+                if (targetCents > 0) {
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "INSERT INTO savings_goals (id,pot_id,name,target_cents,allocated_cents,note,created_at,updated_hlc,device_id,deleted_at) " +
+                                    "VALUES (?,?,?,?,0,'',?,?,?,NULL)")) {
+                        ps.setString(1, Ids.uuidV7());
+                        ps.setString(2, id);
+                        ps.setString(3, name.trim());
+                        ps.setLong(4, targetCents);
+                        ps.setString(5, ts);
+                        ps.setString(6, Ids.nextHlc(deviceId));
+                        ps.setString(7, deviceId);
+                        ps.executeUpdate();
+                    }
+                }
+                conn.commit();
+            } catch (Exception ex) {
+                conn.rollback();
+                throw ex;
+            }
         } catch (SQLException e) {
-            throw new RuntimeException("Error creando chanchito de ahorro", e);
+            throw new RuntimeException("Error creando cuenta de ahorro", e);
         }
         return getPot(id);
     }
@@ -121,29 +144,93 @@ public final class VaultService {
         if (targetCents <= 0) throw new IllegalArgumentException("El objetivo de la meta debe ser mayor que cero");
         if (allocatedCents < 0) throw new IllegalArgumentException("El monto asignado no puede ser negativo");
 
-        // Validar que el chanchito existe
+        // Validar que la cuenta existe y preservar cualquier meta legada antes de agregar la nueva
         getPot(potId);
 
         String id = Ids.uuidV7();
         String ts = Ids.nowIso();
-        try (Connection conn = db.open();
-             PreparedStatement ps = conn.prepareStatement(
-                     "INSERT INTO savings_goals (id,pot_id,name,target_cents,allocated_cents,note,created_at,updated_hlc,device_id,deleted_at) " +
-                             "VALUES (?,?,?,?,?,?,?,?,?,NULL)")) {
-            ps.setString(1, id);
-            ps.setString(2, potId);
-            ps.setString(3, name.trim());
-            ps.setLong(4, targetCents);
-            ps.setLong(5, allocatedCents);
-            ps.setString(6, note == null ? "" : note.trim());
-            ps.setString(7, ts);
-            ps.setString(8, Ids.nextHlc(deviceId));
-            ps.setString(9, deviceId);
-            ps.executeUpdate();
+        try (Connection conn = db.open()) {
+            conn.setAutoCommit(false);
+            try {
+                // Si la cuenta tenía una meta legada en savings_pots.target_cents > 0, convertirla primero en meta real
+                // para que "+ Nueva Meta" SIEMPRE agregue otra meta sin reemplazar ni modificar la existente.
+                preserveLegacyPotTarget(conn, potId);
+
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO savings_goals (id,pot_id,name,target_cents,allocated_cents,note,created_at,updated_hlc,device_id,deleted_at) " +
+                                "VALUES (?,?,?,?,?,?,?,?,?,NULL)")) {
+                    ps.setString(1, id);
+                    ps.setString(2, potId);
+                    ps.setString(3, name.trim());
+                    ps.setLong(4, targetCents);
+                    ps.setLong(5, allocatedCents);
+                    ps.setString(6, note == null ? "" : note.trim());
+                    ps.setString(7, ts);
+                    ps.setString(8, Ids.nextHlc(deviceId));
+                    ps.setString(9, deviceId);
+                    ps.executeUpdate();
+                }
+                conn.commit();
+            } catch (Exception ex) {
+                conn.rollback();
+                throw ex;
+            }
         } catch (SQLException e) {
-            throw new RuntimeException("Error creando meta en el chanchito", e);
+            throw new RuntimeException("Error creando meta en la cuenta de ahorro", e);
         }
         return getGoal(id);
+    }
+
+    /**
+     * Si una cuenta creada en una versión anterior aún guarda su meta en savings_pots.target_cents > 0,
+     * la promueve automáticamente a una fila real de savings_goals para que nunca se pierda ni se sobrescriba
+     * cuando el usuario agrega nuevas metas a esa misma cuenta.
+     */
+    private void preserveLegacyPotTarget(Connection conn, String potId) throws SQLException {
+        long legacyTarget = 0;
+        String potName = "";
+        String createdAt = Ids.nowIso();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT name, target_cents, created_at FROM savings_pots WHERE id=? AND deleted_at IS NULL")) {
+            ps.setString(1, potId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    potName = rs.getString("name");
+                    legacyTarget = rs.getLong("target_cents");
+                    if (rs.getString("created_at") != null) createdAt = rs.getString("created_at");
+                }
+            }
+        }
+        if (legacyTarget <= 0) return;
+
+        int existingAnyGoals = 0;
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM savings_goals WHERE pot_id=?")) {
+            ps.setString(1, potId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) existingAnyGoals = rs.getInt(1);
+            }
+        }
+        if (existingAnyGoals == 0) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO savings_goals (id,pot_id,name,target_cents,allocated_cents,note,created_at,updated_hlc,device_id,deleted_at) " +
+                            "VALUES (?,?,?,?,0,'',?,?,?,NULL)")) {
+                ps.setString(1, Ids.uuidV7());
+                ps.setString(2, potId);
+                ps.setString(3, potName);
+                ps.setLong(4, legacyTarget);
+                ps.setString(5, createdAt);
+                ps.setString(6, Ids.nextHlc(deviceId));
+                ps.setString(7, deviceId);
+                ps.executeUpdate();
+            }
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE savings_pots SET target_cents=0, updated_hlc=?, device_id=? WHERE id=?")) {
+            ps.setString(1, Ids.nextHlc(deviceId));
+            ps.setString(2, deviceId);
+            ps.setString(3, potId);
+            ps.executeUpdate();
+        }
     }
 
     public SavingsGoal updateGoal(String goalId, String name, long targetCents, long allocatedCents, String note) {
@@ -330,6 +417,17 @@ public final class VaultService {
         List<SavingsMovement> movements = new ArrayList<>();
 
         try (Connection conn = db.open()) {
+            // Auto-promover cuentas heredadas con target_cents > 0 a su fila real en savings_goals
+            List<String> legacyPotIds = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id FROM savings_pots WHERE deleted_at IS NULL AND target_cents > 0");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) legacyPotIds.add(rs.getString("id"));
+            }
+            for (String lpid : legacyPotIds) {
+                preserveLegacyPotTarget(conn, lpid);
+            }
+
             try (PreparedStatement ps = conn.prepareStatement(
                     "SELECT * FROM savings_pots WHERE deleted_at IS NULL ORDER BY created_at ASC");
                  ResultSet rs = ps.executeQuery()) {
@@ -413,7 +511,7 @@ public final class VaultService {
             List<SavingsGoal> goals = goalsByPot.getOrDefault(id, List.of());
 
             long goalsTargetSum = goals.stream().mapToLong(SavingsGoal::targetCents).sum();
-            long effectiveTarget = !goals.isEmpty() ? goalsTargetSum : ownTarget;
+            long effectiveTarget = ownTarget + goalsTargetSum;
             long allocatedSum = goals.stream().mapToLong(SavingsGoal::allocatedCents).sum();
             long unassigned = curBal - allocatedSum;
             double pct = effectiveTarget > 0 ? Math.min(100.0, Math.round((curBal * 1000.0) / effectiveTarget) / 10.0) : 0.0;
