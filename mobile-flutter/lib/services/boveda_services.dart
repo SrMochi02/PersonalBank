@@ -949,17 +949,8 @@ class BovedaRepository {
       if (!goalsByPot.containsKey(pid)) continue;
       final gid = g['id'] as String;
       final gName = (g['name'] as String?) ?? '';
-      final target = ((g['target_cents'] as num?) ?? 0).toInt();
-      final alloc = ((g['allocated_cents'] as num?) ?? 0).toInt();
-      final pct = target > 0 ? ((alloc * 100.0) / target).round().clamp(0, 100) : (alloc > 0 ? 100 : 0);
       goalNames[gid] = gName;
-      goalsByPot[pid]!.add({
-        ...g,
-        'target_cents': target,
-        'allocated_cents': alloc,
-        'remaining_cents': target > alloc ? target - alloc : 0,
-        'progress_pct': pct,
-      });
+      goalsByPot[pid]!.add(Map<String, dynamic>.from(g));
     }
 
     final validMoves = <Map<String, dynamic>>[];
@@ -991,9 +982,32 @@ class BovedaRepository {
       final ownTarget = ((p['target_cents'] as num?) ?? 0).toInt();
       final d = totals[id]!;
       final bal = open + d[0] - d[1];
-      final potGoals = goalsByPot[id] ?? [];
-      final goalsTargetSum = potGoals.fold<int>(0, (s, g) => s + ((g['target_cents'] as int?) ?? 0));
-      final allocatedSum = potGoals.fold<int>(0, (s, g) => s + ((g['allocated_cents'] as int?) ?? 0));
+      final rawGoals = goalsByPot[id] ?? [];
+      final allocatedSum = rawGoals.fold<int>(0, (s, g) => s + (((g['allocated_cents'] as num?) ?? 0).toInt()));
+      final unassigned = bal - allocatedSum;
+      final sharedPool = unassigned > 0 ? unassigned : 0;
+
+      final potGoals = <Map<String, dynamic>>[];
+      int goalsTargetSum = 0;
+      for (final g in rawGoals) {
+        final target = ((g['target_cents'] as num?) ?? 0).toInt();
+        final alloc = ((g['allocated_cents'] as num?) ?? 0).toInt();
+        final effSaved = alloc > 0 ? alloc : sharedPool;
+        final pct = target > 0
+            ? (((effSaved * 1000.0) / target).round() / 10.0).clamp(0.0, 100.0)
+            : (effSaved > 0 ? 100.0 : 0.0);
+        goalsTargetSum += target;
+        potGoals.add({
+          ...g,
+          'target_cents': target,
+          'allocated_cents': alloc,
+          'effective_saved_cents': effSaved,
+          'is_dedicated': alloc > 0,
+          'remaining_cents': target > effSaved ? target - effSaved : 0,
+          'progress_pct': pct,
+        });
+      }
+
       final effTarget = ownTarget + goalsTargetSum;
       totalSaved += bal;
       savedMonth += d[2];
@@ -1004,7 +1018,7 @@ class BovedaRepository {
         'current_balance_cents': bal,
         'deposited_this_month_cents': d[2],
         'allocated_to_goals_cents': allocatedSum,
-        'unassigned_cents': bal - allocatedSum,
+        'unassigned_cents': unassigned,
         'goals': potGoals,
       });
     }

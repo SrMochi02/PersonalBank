@@ -36,11 +36,7 @@ public final class VaultPanel extends JPanel {
 
     private final JLabel lblGoalsTitle = BankingTheme.sectionTitle("Metas de la Cuenta");
     private final JLabel lblGoalsSummary = BankingTheme.mutedLabel("Selecciona una cuenta a la izquierda para ver o agregar sus metas.");
-    private final DefaultTableModel goalsModel = new DefaultTableModel(
-            new String[]{"ID", "Meta", "Asignado", "Objetivo", "Falta", "Avance"}, 0) {
-        @Override public boolean isCellEditable(int r, int c) { return false; }
-    };
-    private final JTable goalsTable = new JTable(goalsModel);
+    private final JPanel goalsListPanel = new JPanel();
 
     private final DefaultTableModel movesModel = new DefaultTableModel(
             new String[]{"ID", "Fecha", "Cuenta Ahorro", "Meta", "Movimiento", "Origen / Cuenta", "Nota", "Monto"}, 0) {
@@ -50,6 +46,7 @@ public final class VaultPanel extends JPanel {
 
     private List<SavingsPot> currentPots = List.of();
     private String selectedPotId = null;
+    private String selectedGoalId = null;
 
     public VaultPanel(AppContext ctx) {
         this.ctx = ctx;
@@ -165,25 +162,13 @@ public final class VaultPanel extends JPanel {
         gTop.add(lblGoalsSummary, BorderLayout.SOUTH);
         goalsCard.add(gTop, BorderLayout.NORTH);
 
-        BankingTheme.styleTable(goalsTable);
-        goalsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        goalsTable.getColumnModel().getColumn(0).setMinWidth(0);
-        goalsTable.getColumnModel().getColumn(0).setMaxWidth(0);
-        goalsTable.getColumnModel().getColumn(1).setPreferredWidth(190);
-        goalsTable.getColumnModel().getColumn(2).setPreferredWidth(88);
-        goalsTable.getColumnModel().getColumn(3).setPreferredWidth(88);
-        goalsTable.getColumnModel().getColumn(4).setPreferredWidth(88);
-        goalsTable.getColumnModel().getColumn(5).setPreferredWidth(62);
-        goalsTable.getColumnModel().getColumn(2).setCellRenderer(BankingTheme.rightMonoRenderer());
-        goalsTable.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
-        goalsTable.getColumnModel().getColumn(4).setCellRenderer(BankingTheme.rightMonoRenderer());
-        goalsTable.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
-        goalsTable.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) editSelectedGoal();
-            }
-        });
-        goalsCard.add(BankingTheme.cleanScroll(goalsTable), BorderLayout.CENTER);
+        goalsListPanel.setLayout(new BoxLayout(goalsListPanel, BoxLayout.Y_AXIS));
+        goalsListPanel.setBackground(BankingTheme.CARD);
+        JScrollPane goalsScroll = new JScrollPane(goalsListPanel);
+        goalsScroll.setBorder(null);
+        goalsScroll.getViewport().setBackground(BankingTheme.CARD);
+        goalsScroll.getVerticalScrollBar().setUnitIncrement(14);
+        goalsCard.add(goalsScroll, BorderLayout.CENTER);
         topSplit.add(goalsCard);
 
         centerStack.add(topSplit);
@@ -410,8 +395,7 @@ public final class VaultPanel extends JPanel {
 
         JComboBox<GoalOpt> cbGoal = new JComboBox<>();
         BankingTheme.styleCombo(cbGoal);
-        int gRow = goalsTable.getSelectedRow();
-        String preselectGoalId = gRow >= 0 ? String.valueOf(goalsModel.getValueAt(gRow, 0)) : null;
+        String preselectGoalId = selectedGoalId;
 
         Runnable reloadGoalsCombo = () -> {
             cbGoal.removeAllItems();
@@ -419,7 +403,7 @@ public final class VaultPanel extends JPanel {
             PotOpt po = (PotOpt) cbPot.getSelectedItem();
             if (po != null) {
                 for (SavingsGoal g : po.pot().goals()) {
-                    GoalOpt go = new GoalOpt(g.id(), g.name() + " (" + Money.formatUsd(g.allocatedCents()) + " / " + Money.formatUsd(g.targetCents()) + ")");
+                    GoalOpt go = new GoalOpt(g.id(), g.name() + " (" + formatPct(g.progressPct()) + " · " + Money.formatUsd(g.effectiveSavedCents()) + " / " + Money.formatUsd(g.targetCents()) + ")");
                     cbGoal.addItem(go);
                     if (g.id().equals(preselectGoalId)) cbGoal.setSelectedItem(go);
                 }
@@ -505,27 +489,36 @@ public final class VaultPanel extends JPanel {
         }
     }
 
+    private SavingsGoal getSelectedGoal() {
+        SavingsPot pot = getSelectedPot();
+        if (pot == null || pot.goals().isEmpty()) return null;
+        if (selectedGoalId != null) {
+            for (SavingsGoal g : pot.goals()) {
+                if (g.id().equals(selectedGoalId)) return g;
+            }
+        }
+        return pot.goals().get(0);
+    }
+
     private void editSelectedGoal() {
         SavingsPot pot = getSelectedPot();
-        int r = goalsTable.getSelectedRow();
-        if (pot == null || r < 0) {
-            JOptionPane.showMessageDialog(this, "Selecciona una meta de la tabla derecha para editar.");
+        SavingsGoal g = getSelectedGoal();
+        if (pot == null || g == null) {
+            JOptionPane.showMessageDialog(this, "Primero selecciona o agrega una meta.");
             return;
         }
-        String gid = String.valueOf(goalsModel.getValueAt(r, 0));
-        openGoalDialog(pot, ctx.vault.getGoal(gid));
+        openGoalDialog(pot, g);
     }
 
     private void deleteSelectedGoal() {
-        int r = goalsTable.getSelectedRow();
-        if (r < 0) {
+        SavingsGoal g = getSelectedGoal();
+        if (g == null) {
             JOptionPane.showMessageDialog(this, "Selecciona una meta para borrar.");
             return;
         }
-        String gid = String.valueOf(goalsModel.getValueAt(r, 0));
-        String gname = String.valueOf(goalsModel.getValueAt(r, 1));
-        if (JOptionPane.showConfirmDialog(this, "¿Borrar la meta '" + gname + "'? El dinero seguirá intacto en tu cuenta de ahorro.", "Confirmar", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
-            ctx.vault.deleteGoal(gid);
+        if (JOptionPane.showConfirmDialog(this, "¿Borrar la meta '" + g.name() + "'? El dinero seguirá intacto en tu cuenta de ahorro.", "Confirmar", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            ctx.vault.deleteGoal(g.id());
+            selectedGoalId = null;
             ctx.notifyDataChanged();
         }
     }
@@ -543,25 +536,46 @@ public final class VaultPanel extends JPanel {
         }
     }
 
+    private static String formatPct(double pct) {
+        if (pct == Math.floor(pct)) return ((long) pct) + "%";
+        return String.format(java.util.Locale.US, "%.1f%%", pct);
+    }
+
     private void refreshGoalsTable() {
-        goalsModel.setRowCount(0);
+        goalsListPanel.removeAll();
         SavingsPot pot = getSelectedPot();
         if (pot == null) {
             lblGoalsTitle.setText("Metas de la Cuenta");
             lblGoalsSummary.setText("Crea una cuenta de ahorro a la izquierda para empezar a agregar metas.");
             lblGoalsSummary.setForeground(BankingTheme.MUTED);
+            goalsListPanel.revalidate();
+            goalsListPanel.repaint();
             return;
         }
         lblGoalsTitle.setText("Metas de: " + pot.name());
         if (pot.goals().isEmpty()) {
+            selectedGoalId = null;
             lblGoalsSummary.setText("Saldo guardado: " + Money.formatUsd(pot.currentBalanceCents())
-                    + " · Sin metas aún. Haz clic en '+ Nueva Meta' para dividir tu ahorro por objetivos.");
+                    + " · Sin metas aún. Haz clic en '+ Nueva Meta' para ver tu avance por objetivo.");
             lblGoalsSummary.setForeground(BankingTheme.MUTED);
-        } else if (pot.unassignedCents() >= 0) {
+            JLabel empty = BankingTheme.mutedLabel("Aún no hay metas en esta cuenta. Usa '+ Nueva Meta' arriba.");
+            empty.setBorder(new EmptyBorder(18, 6, 8, 6));
+            empty.setAlignmentX(Component.LEFT_ALIGNMENT);
+            goalsListPanel.add(empty);
+            goalsListPanel.revalidate();
+            goalsListPanel.repaint();
+            return;
+        }
+
+        if (selectedGoalId == null || pot.goals().stream().noneMatch(g -> g.id().equals(selectedGoalId))) {
+            selectedGoalId = pot.goals().get(0).id();
+        }
+
+        if (pot.unassignedCents() >= 0) {
             lblGoalsSummary.setText("Cuenta: " + Money.formatUsd(pot.currentBalanceCents())
-                    + " · Asignado a " + pot.goals().size() + (pot.goals().size() == 1 ? " meta: " : " metas: ")
-                    + Money.formatUsd(pot.allocatedToGoalsCents())
-                    + " · Libre sin asignar: " + Money.formatUsd(pot.unassignedCents()));
+                    + " · " + pot.goals().size() + (pot.goals().size() == 1 ? " meta" : " metas")
+                    + " · Apartado dedicado: " + Money.formatUsd(pot.allocatedToGoalsCents())
+                    + " · Saldo compartido libre: " + Money.formatUsd(pot.unassignedCents()));
             lblGoalsSummary.setForeground(BankingTheme.MUTED);
         } else {
             lblGoalsSummary.setText("Cuenta: " + Money.formatUsd(pot.currentBalanceCents())
@@ -571,15 +585,83 @@ public final class VaultPanel extends JPanel {
         }
 
         for (SavingsGoal g : pot.goals()) {
-            goalsModel.addRow(new Object[]{
-                    g.id(),
-                    g.name(),
-                    Money.formatUsd(g.allocatedCents()),
-                    Money.formatUsd(g.targetCents()),
-                    Money.formatUsd(g.remainingCents()),
-                    Math.round(g.progressPct()) + "%"
-            });
+            goalsListPanel.add(buildGoalProgressCard(g));
+            goalsListPanel.add(Box.createVerticalStrut(8));
         }
+        goalsListPanel.revalidate();
+        goalsListPanel.repaint();
+    }
+
+    private JPanel buildGoalProgressCard(SavingsGoal g) {
+        boolean selected = g.id().equals(selectedGoalId);
+        boolean completed = g.progressPct() >= 100.0;
+
+        JPanel card = new JPanel(new BorderLayout(0, 6));
+        card.setBackground(selected ? BankingTheme.CARD_ALT : BankingTheme.CARD);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(selected ? BankingTheme.ACCENT : BankingTheme.BORDER, selected ? 2 : 1, true),
+                new EmptyBorder(10, 12, 10, 12)
+        ));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+        // Fila 1: Nombre + etiqueta modo + Porcentaje individual
+        JPanel rowTop = new JPanel(new BorderLayout(8, 0));
+        rowTop.setOpaque(false);
+        JPanel nameBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        nameBox.setOpaque(false);
+        JLabel lblName = new JLabel(g.name());
+        lblName.setFont(BankingTheme.FONT_BOLD);
+        lblName.setForeground(BankingTheme.TEXT);
+        nameBox.add(lblName);
+        JLabel modeTag = BankingTheme.statusPill(
+                g.isDedicated() ? "Apartado" : "Con saldo cuenta",
+                g.isDedicated() ? BankingTheme.ACCENT_SOFT : BankingTheme.BG,
+                g.isDedicated() ? BankingTheme.ACCENT : BankingTheme.MUTED
+        );
+        nameBox.add(modeTag);
+        rowTop.add(nameBox, BorderLayout.WEST);
+
+        JLabel pctPill = BankingTheme.statusPill(
+                completed ? "100% ✓" : formatPct(g.progressPct()),
+                completed ? BankingTheme.EMERALD_SOFT : BankingTheme.ACCENT_SOFT,
+                completed ? BankingTheme.EMERALD : BankingTheme.ACCENT
+        );
+        rowTop.add(pctPill, BorderLayout.EAST);
+        card.add(rowTop, BorderLayout.NORTH);
+
+        // Fila 2: Barra de progreso individual de ESTA meta
+        BankingTheme.SleekProgressBar bar = new BankingTheme.SleekProgressBar();
+        bar.setProgress((int) Math.round(g.progressPct()), completed ? BankingTheme.EMERALD : BankingTheme.ACCENT);
+        card.add(bar, BorderLayout.CENTER);
+
+        // Fila 3: Monto cubierto / Objetivo + Cuánto falta
+        JPanel rowBot = new JPanel(new BorderLayout(8, 0));
+        rowBot.setOpaque(false);
+        JLabel lblProgress = BankingTheme.mutedLabel(
+                Money.formatUsd(g.effectiveSavedCents()) + " de " + Money.formatUsd(g.targetCents())
+        );
+        JLabel lblRemain = BankingTheme.mutedLabel(
+                completed ? "¡Meta alcanzada!" : "Faltan " + Money.formatUsd(g.remainingCents())
+        );
+        lblRemain.setForeground(completed ? BankingTheme.EMERALD : BankingTheme.MUTED);
+        rowBot.add(lblProgress, BorderLayout.WEST);
+        rowBot.add(lblRemain, BorderLayout.EAST);
+        card.add(rowBot, BorderLayout.SOUTH);
+
+        MouseAdapter clicker = new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                selectedGoalId = g.id();
+                refreshGoalsTable();
+                if (e.getClickCount() == 2) {
+                    openGoalDialog(getSelectedPot(), g);
+                }
+            }
+        };
+        card.addMouseListener(clicker);
+        lblName.addMouseListener(clicker);
+        return card;
     }
 
     public void refresh() {

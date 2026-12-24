@@ -413,7 +413,7 @@ public final class VaultService {
 
         List<Object[]> rawPots = new ArrayList<>();
         Map<String, long[]> potTotals = new HashMap<>(); // [deposits, withdrawals, deposits_this_month]
-        Map<String, List<SavingsGoal>> goalsByPot = new LinkedHashMap<>();
+        Map<String, List<Object[]>> rawGoalsByPot = new LinkedHashMap<>();
         List<SavingsMovement> movements = new ArrayList<>();
 
         try (Connection conn = db.open()) {
@@ -438,7 +438,7 @@ public final class VaultService {
                             rs.getLong("opening_balance_cents"), rs.getLong("target_cents")
                     });
                     potTotals.put(id, new long[3]);
-                    goalsByPot.put(id, new ArrayList<>());
+                    rawGoalsByPot.put(id, new ArrayList<>());
                 }
             }
 
@@ -447,14 +447,12 @@ public final class VaultService {
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String pid = rs.getString("pot_id");
-                    if (!goalsByPot.containsKey(pid)) continue;
-                    long tgt = rs.getLong("target_cents");
-                    long alloc = rs.getLong("allocated_cents");
-                    double pct = tgt > 0 ? Math.min(100.0, Math.round((alloc * 1000.0) / tgt) / 10.0) : 0.0;
-                    goalsByPot.get(pid).add(new SavingsGoal(
+                    if (!rawGoalsByPot.containsKey(pid)) continue;
+                    rawGoalsByPot.get(pid).add(new Object[]{
                             rs.getString("id"), pid, rs.getString("name"),
-                            tgt, alloc, rs.getString("note"), pct
-                    ));
+                            rs.getLong("target_cents"), rs.getLong("allocated_cents"),
+                            rs.getString("note")
+                    });
                 }
             }
 
@@ -508,12 +506,30 @@ public final class VaultService {
             long ownTarget = (Long) r[4];
             long[] d = potTotals.get(id);
             long curBal = open + d[0] - d[1];
-            List<SavingsGoal> goals = goalsByPot.getOrDefault(id, List.of());
+            List<Object[]> rawGoals = rawGoalsByPot.getOrDefault(id, List.of());
 
-            long goalsTargetSum = goals.stream().mapToLong(SavingsGoal::targetCents).sum();
-            long effectiveTarget = ownTarget + goalsTargetSum;
-            long allocatedSum = goals.stream().mapToLong(SavingsGoal::allocatedCents).sum();
+            long allocatedSum = 0;
+            for (Object[] rg : rawGoals) allocatedSum += (Long) rg[4];
             long unassigned = curBal - allocatedSum;
+            long sharedPool = Math.max(0L, unassigned);
+
+            List<SavingsGoal> goals = new ArrayList<>();
+            long goalsTargetSum = 0;
+            for (Object[] rg : rawGoals) {
+                String gid = (String) rg[0];
+                String gname = (String) rg[2];
+                long tgt = (Long) rg[3];
+                long alloc = (Long) rg[4];
+                String gnote = (String) rg[5];
+                long effSaved = alloc > 0 ? alloc : sharedPool;
+                double gPct = tgt > 0
+                        ? Math.min(100.0, Math.round((effSaved * 1000.0) / tgt) / 10.0)
+                        : (effSaved > 0 ? 100.0 : 0.0);
+                goals.add(new SavingsGoal(gid, id, gname, tgt, alloc, effSaved, gnote, gPct));
+                goalsTargetSum += tgt;
+            }
+
+            long effectiveTarget = ownTarget + goalsTargetSum;
             double pct = effectiveTarget > 0 ? Math.min(100.0, Math.round((curBal * 1000.0) / effectiveTarget) / 10.0) : 0.0;
 
             pots.add(new SavingsPot(id, name, loc, open, effectiveTarget, curBal, d[2], pct, allocatedSum, unassigned, goals));

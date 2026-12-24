@@ -254,11 +254,16 @@ public final class Models {
             String name,
             long targetCents,
             long allocatedCents,
+            long effectiveSavedCents,
             String note,
             double progressPct
     ) {
         public long remainingCents() {
-            return Math.max(0L, targetCents - allocatedCents);
+            return Math.max(0L, targetCents - effectiveSavedCents);
+        }
+
+        public boolean isDedicated() {
+            return allocatedCents > 0L;
         }
     }
 

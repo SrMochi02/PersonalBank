@@ -758,50 +758,94 @@ class _HomeShellState extends State<HomeShell> {
                             ...potGoals.asMap().entries.map((entry) {
                               final g = Map<String, dynamic>.from(entry.value as Map);
                               final gAlloc = ((g['allocated_cents'] as num?) ?? 0).toInt();
+                              final gEff = ((g['effective_saved_cents'] as num?) ?? gAlloc).toInt();
                               final gTarget = ((g['target_cents'] as num?) ?? 0).toInt();
-                              final gPct = gTarget > 0 ? (gAlloc / gTarget).clamp(0.0, 1.0) : (gAlloc > 0 ? 1.0 : 0.0);
-                              final gPctInt = ((g['progress_pct'] as num?) ?? (gPct * 100).round()).toInt();
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () => _showGoalSheet(Map<String, dynamic>.from(p as Map), existing: g),
-                                child: Padding(
-                                  padding: EdgeInsets.only(bottom: entry.key < potGoals.length - 1 ? 10 : 0),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              final gRem = ((g['remaining_cents'] as num?) ?? (gTarget > gEff ? gTarget - gEff : 0)).toInt();
+                              final gDedicated = (g['is_dedicated'] as bool?) ?? (gAlloc > 0);
+                              final gPctDouble = ((g['progress_pct'] as num?) ?? (gTarget > 0 ? (gEff * 100.0) / gTarget : 0.0)).toDouble().clamp(0.0, 100.0);
+                              final gPct = (gPctDouble / 100.0).clamp(0.0, 1.0);
+                              final gDone = gPctDouble >= 100.0;
+                              final gPctLabel = gDone
+                                  ? '100% ✓'
+                                  : (gPctDouble == gPctDouble.roundToDouble()
+                                      ? '${gPctDouble.round()}%'
+                                      : '${gPctDouble.toStringAsFixed(1)}%');
+                              return Padding(
+                                padding: EdgeInsets.only(bottom: entry.key < potGoals.length - 1 ? 8 : 0),
+                                child: Material(
+                                  color: _Ios.card,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(11),
+                                    side: const BorderSide(color: _Ios.border, width: 0.7),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () => _showGoalSheet(Map<String, dynamic>.from(p as Map), existing: g),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(
-                                            child: Text(
-                                              g['name'] as String,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: _Ios.ink),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  g['name'] as String,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: _Ios.ink),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: gDone ? _Ios.greenSoft : _Ios.blueSoft,
+                                                  borderRadius: BorderRadius.circular(10),
+                                                ),
+                                                child: Text(
+                                                  gPctLabel,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: gDone ? _Ios.green : _Ios.blue,
+                                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          ClipRRect(
+                                            borderRadius: BorderRadius.circular(4),
+                                            child: LinearProgressIndicator(
+                                              value: gPct,
+                                              minHeight: 6,
+                                              backgroundColor: _Ios.bg,
+                                              color: gDone ? _Ios.green : _Ios.blue,
                                             ),
                                           ),
-                                          Text(
-                                            '${Money.formatUsd(gAlloc)} / ${Money.formatUsd(gTarget)} · $gPctInt%',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: _Ios.blue,
-                                              fontFeatures: [FontFeature.tabularFigures()],
-                                            ),
+                                          const SizedBox(height: 5),
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                '${Money.formatUsd(gEff)} / ${Money.formatUsd(gTarget)} · ${gDedicated ? "Apartado" : "Saldo cuenta"}',
+                                                style: const TextStyle(fontSize: 11, color: _Ios.muted),
+                                              ),
+                                              Text(
+                                                gDone ? '¡Alcanzada!' : 'Faltan ${Money.formatUsd(gRem)}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: gDone ? _Ios.green : _Ios.subtle,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 5),
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(4),
-                                        child: LinearProgressIndicator(
-                                          value: gPct,
-                                          minHeight: 5,
-                                          backgroundColor: _Ios.card,
-                                          color: gPct >= 1.0 ? _Ios.green : _Ios.blue,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               );

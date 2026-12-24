@@ -431,6 +431,9 @@ public final class AcceptanceTests {
         SavingsGoal g2Updated = p2.goals().stream().filter(g -> g.id().equals(g2.id())).findFirst().orElseThrow();
         assertEq(Money.usdToCents(100.00), g2Updated.allocatedCents(), "Meta Laptop sube a $100.00");
         assertEq(50.0, g2Updated.progressPct(), "Meta Laptop al 50%");
+        SavingsGoal g3Shared = p2.goals().stream().filter(g -> g.name().equals("Viaje")).findFirst().orElseThrow();
+        assertEq(Money.usdToCents(25.00), g3Shared.effectiveSavedCents(), "Meta Viaje refleja los $25.00 libres de la cuenta");
+        assertEq(8.3, g3Shared.progressPct(), "Meta Viaje calcula su porcentaje individual (8.3%)");
         assertEq("Laptop", s2.recentMovements().get(0).goalName(), "Movimiento etiquetado con la meta");
 
         // Sync LAN -> Android recibe la cuenta y sus 3 metas intactas
