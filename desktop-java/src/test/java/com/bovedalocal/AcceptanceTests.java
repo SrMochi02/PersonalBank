@@ -354,6 +354,16 @@ public final class AcceptanceTests {
                 Money.usdToCents(1000.00), 0);
         CycleSummary cyMonth = analytics.getCycleSummary(LocalDate.of(2026, 12, 23));
         assertEq(Money.usdToCents(1000.00), cyMonth.baseSalaryCents(), "En ciclo mensual el ciclo activo muestra $1,000");
+
+        // Cambiar a ciclo catorcenal con salario mensual $1,000 y pago por catorcena $400 -> día 1 no infla proyección negativa
+        ledger.updateProfileSettings("Usuario", "USD", "catorcenal", 15, "2026-12-24",
+                Money.usdToCents(1000.00), Money.usdToCents(400.00));
+        ledger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(100.00),
+                "Servicios", "", "Pago recibos día 1", "2026-12-24T09:00:00Z", false, "", null);
+        CycleSummary cyCatDay1 = analytics.getCycleSummary(LocalDate.of(2026, 12, 24));
+        assertEq(Money.usdToCents(400.00), cyCatDay1.baseSalaryCents(), "En catorcenal usa el pago catorcenal ($400), no el mensual ($1,000)");
+        assertEq(Money.usdToCents(300.00), cyCatDay1.availableInCycleCents(), "Disponible de la catorcena = $300");
+        assertEq(Money.usdToCents(300.00), cyCatDay1.projectedNetSavingsCents(), "Día 1 usa saldo restante estable ($300) sin distorsión lineal");
     }
 
     private static void testVaultSavingsPotsAndLanSync() throws Exception {

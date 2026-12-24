@@ -100,9 +100,9 @@ public final class SyncProfilePanel extends JPanel {
         BankingTheme.addFormRow(pf, 0, "Titular", tfName);
         BankingTheme.addFormRow(pf, 1, "Moneda base (160+ ISO)", cbCurrency);
         BankingTheme.addFormRow(pf, 2, "Ciclo de pago", cbCycle);
-        BankingTheme.addFormRow(pf, 3, "Salario base mensual (ej. 425)", tfMonthlySalary);
-        BankingTheme.addFormRow(pf, 4, "1.ª Quincena (opcional, ej. 178)", tfFirstHalfSalary);
-        BankingTheme.addFormRow(pf, 5, "2.ª Quincena (automática)", lblSecondHalfHint);
+        BankingTheme.addFormRow(pf, 3, "Salario base mensual", tfMonthlySalary);
+        BankingTheme.addFormRow(pf, 4, "Pago 1.ª quincena o catorcena (opc.)", tfFirstHalfSalary);
+        BankingTheme.addFormRow(pf, 5, "Distribución calculada", lblSecondHalfHint);
         BankingTheme.addFormRow(pf, 6, "Día de corte (1–28)", tfCutoff);
         BankingTheme.addFormRow(pf, 7, "Fecha ancla (catorcenal)", tfAnchor);
         profCard.add(pf, BorderLayout.CENTER);
@@ -316,12 +316,20 @@ public final class SyncProfilePanel extends JPanel {
             tfMonthlySalary.setText(p.monthlySalaryCents() > 0 ? Money.formatPlainUsd(p.monthlySalaryCents()) : "");
             tfFirstHalfSalary.setText(p.firstHalfSalaryCents() > 0 ? Money.formatPlainUsd(p.firstHalfSalaryCents()) : "");
             if (p.monthlySalaryCents() > 0) {
-                long q1 = p.firstHalfSalaryCents() > 0 ? p.firstHalfSalaryCents() : (p.monthlySalaryCents() / 2L);
-                long q2 = p.secondHalfSalaryCents();
-                lblSecondHalfHint.setText("Mensual: " + Money.formatUsd(p.monthlySalaryCents())
-                        + " (1.ª Q: " + Money.formatUsd(q1) + " · 2.ª Q: " + Money.formatUsd(q2) + ")");
+                if ("catorcenal".equals(p.cycleType())) {
+                    long catPay = p.firstHalfSalaryCents() > 0 ? p.firstHalfSalaryCents() : Math.round(p.monthlySalaryCents() * (14.0 / 30.0));
+                    lblSecondHalfHint.setText("Mensual: " + Money.formatUsd(p.monthlySalaryCents())
+                            + " · Pago por catorcena: " + Money.formatUsd(catPay));
+                } else if ("mensual".equals(p.cycleType())) {
+                    lblSecondHalfHint.setText("Ciclo mensual completo: " + Money.formatUsd(p.monthlySalaryCents()));
+                } else {
+                    long q1 = p.firstHalfSalaryCents() > 0 ? p.firstHalfSalaryCents() : (p.monthlySalaryCents() / 2L);
+                    long q2 = p.secondHalfSalaryCents();
+                    lblSecondHalfHint.setText("Mensual: " + Money.formatUsd(p.monthlySalaryCents())
+                            + " (1.ª Q: " + Money.formatUsd(q1) + " · 2.ª Q: " + Money.formatUsd(q2) + ")");
+                }
             } else {
-                lblSecondHalfHint.setText("Pon tu salario mensual (ej. 425) para auto-calcular");
+                lblSecondHalfHint.setText("Ingresa tu salario mensual para calcular automáticamente");
             }
             tfCutoff.setText(String.valueOf(p.cutoffDay()));
             tfAnchor.setText(p.anchorDate());

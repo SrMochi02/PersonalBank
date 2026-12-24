@@ -531,7 +531,13 @@ class BovedaRepository {
         final q2 = max(0, monthlyCfg - q1);
         cycleBaseSal = cycle.startDate.day == 1 ? q1 : q2;
       } else {
-        cycleBaseSal = histSal > 0 ? histSal : (monthlyCfg * (14.0 / 30.0)).round();
+        if (q1Cfg > 0) {
+          cycleBaseSal = q1Cfg;
+        } else if (histSal > 0 && histSal < monthlyCfg) {
+          cycleBaseSal = histSal;
+        } else {
+          cycleBaseSal = (monthlyCfg * (14.0 / 30.0)).round();
+        }
       }
     } else {
       cycleBaseSal = histSal;

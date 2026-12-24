@@ -146,7 +146,9 @@ public final class AnalyticsService {
         int elapsed = Math.max(1, cycle.elapsedDays(target));
         int remaining = Math.max(0, cycle.remainingDays(target));
         long dailyBurn = Math.round((double) totalExp / elapsed);
-        long projSpend = totalExp + (dailyBurn * remaining);
+        // En los primeros 3 días del ciclo los pagos de inicio (alquiler, recibos, súper)
+        // distorsionan la extrapolación lineal diaria; usamos saldo disponible hasta tener >= 4 días reales.
+        long projSpend = elapsed < 4 ? totalExp : (totalExp + (dailyBurn * remaining));
         long projSavings = totalIncome - projSpend;
         double savingsPct = totalIncome > 0 ? Math.round((available * 1000.0) / totalIncome) / 10.0 : 0.0;
         double antShare = totalExp > 0 ? Math.round((antExp * 1000.0) / totalExp) / 10.0 : 0.0;
@@ -394,9 +396,10 @@ public final class AnalyticsService {
 
     /**
      * Resuelve el salario base exacto del ciclo activo soportando:
-     * - Ciclo mensual directo (ej. $425/mes)
-     * - Quincenas asimétricas (ej. 1ra quincena $178 y 2da quincena $247 = $425/mes)
-     * - Catorcenal / historial clásico
+     * - Ciclo mensual directo (ej. $1,000/mes)
+     * - Quincenas asimétricas (ej. 1ra quincena $400 y 2da quincena $600 = $1,000/mes)
+     * - Catorcenal (14 días): usa el pago por catorcena configurado (firstHalfSalaryCents),
+     *   o el historial si es menor que el mensual, o el proporcional 14/30 del salario mensual.
      */
     private long resolveCycleBaseSalary(Profile prof, PayCycle cycle, long histSal) {
         if (prof == null || prof.monthlySalaryCents() <= 0) return histSal;
@@ -409,6 +412,13 @@ public final class AnalyticsService {
             long q2 = Math.max(0L, prof.monthlySalaryCents() - q1);
             return cycle.startDate().getDayOfMonth() == 1 ? q1 : q2;
         }
-        return histSal > 0 ? histSal : Math.round(prof.monthlySalaryCents() * (14.0 / 30.0));
+        // Ciclo catorcenal (14 días): nunca mostrar el salario mensual completo en una sola catorcena
+        if (prof.firstHalfSalaryCents() > 0) {
+            return prof.firstHalfSalaryCents();
+        }
+        if (histSal > 0 && histSal < prof.monthlySalaryCents()) {
+            return histSal;
+        }
+        return Math.round(prof.monthlySalaryCents() * (14.0 / 30.0));
     }
 }

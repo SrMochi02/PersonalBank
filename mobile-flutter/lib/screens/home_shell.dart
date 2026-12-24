@@ -392,6 +392,13 @@ class _HomeShellState extends State<HomeShell> {
   // ======================= 1. DASHBOARD (APPLE WALLET) =======================
   Widget _buildDashboard() {
     final cy = _analytics['cycle'] as PayCycle;
+    final ctype = cy.cycleType.toLowerCase();
+    final availLabel = ctype == 'mensual'
+        ? 'DISPONIBLE DEL MES'
+        : (ctype == 'quincenal' ? 'DISPONIBLE DE LA QUINCENA' : 'DISPONIBLE DE LA CATORCENA');
+    final incomeLabel = ctype == 'mensual'
+        ? 'Ingresos mensuales'
+        : (ctype == 'quincenal' ? 'Ingresos quincenales' : 'Ingresos catorcenales');
     final income = (_analytics['cycle_income_cents'] as int?) ?? 0;
     final spent = (_analytics['cycle_expenses_cents'] as int?) ?? 0;
     final avail = (_analytics['cycle_available_cents'] as int?) ?? 0;
@@ -412,7 +419,7 @@ class _HomeShellState extends State<HomeShell> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'DISPONIBLE · ${cy.cycleType.toUpperCase()}',
+                    availLabel,
                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle),
                   ),
                   Container(
@@ -446,7 +453,7 @@ class _HomeShellState extends State<HomeShell> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Expanded(child: _miniStat('Ingresos', Money.formatUsd(income), _Ios.green)),
+                  Expanded(child: _miniStat(incomeLabel, Money.formatUsd(income), _Ios.green)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
                   Expanded(child: _miniStat('Gastado', Money.formatUsd(spent), _Ios.ink)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
@@ -2108,7 +2115,7 @@ class _HomeShellState extends State<HomeShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Salario Base y Ciclo', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const Text('Usa Mensual (ej. 425) o Quincenal con 1.ª quincena distinta (ej. 178 y el resto 247).',
+            const Text('Configura tu salario mensual y, si cobras por quincena o catorcena, cuánto te depositan en cada pago.',
                 style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
@@ -2125,16 +2132,20 @@ class _HomeShellState extends State<HomeShell> {
             TextField(
               controller: mCtrl,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: 'Salario base mensual (${Money.activeCode})', hintText: 'Ej. 425.00'),
+              decoration: InputDecoration(labelText: 'Salario base mensual (${Money.activeCode})', hintText: 'Ej. 1000.00'),
             ),
-            if (cycle == 'quincenal') ...[
+            if (cycle == 'quincenal' || cycle == 'catorcenal') ...[
               const SizedBox(height: 10),
               TextField(
                 controller: q1Ctrl,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
-                  labelText: '1.ª Quincena opcional (${Money.activeCode})',
-                  hintText: 'Ej. 178.00 (la 2.ª se calcula sola: 247.00)',
+                  labelText: cycle == 'catorcenal'
+                      ? 'Pago por catorcena (${Money.activeCode})'
+                      : '1.ª Quincena opcional (${Money.activeCode})',
+                  hintText: cycle == 'catorcenal'
+                      ? 'Ej. monto exacto que recibes cada 14 días'
+                      : 'Ej. 400.00 (la 2.ª se calcula sola)',
                 ),
               ),
             ],
@@ -2146,7 +2157,7 @@ class _HomeShellState extends State<HomeShell> {
                   await widget.repo.updateProfileSalary(
                     cycleType: cycle,
                     monthlySalaryCents: Money.parseUsdToCents(mCtrl.text),
-                    firstHalfSalaryCents: cycle == 'quincenal' ? Money.parseUsdToCents(q1Ctrl.text) : 0,
+                    firstHalfSalaryCents: (cycle == 'quincenal' || cycle == 'catorcenal') ? Money.parseUsdToCents(q1Ctrl.text) : 0,
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();

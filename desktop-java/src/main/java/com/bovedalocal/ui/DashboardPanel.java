@@ -19,10 +19,13 @@ import java.util.List;
 public final class DashboardPanel extends JPanel {
     private final AppContext ctx;
 
-    // Hero del ciclo
+    // Hero del ciclo (títulos dinámicos según mensual / quincenal / catorcenal)
     private final JLabel lblCycleKicker = BankingTheme.kicker("CICLO ACTIVO");
     private final JLabel lblCycleDates = BankingTheme.sectionTitle("—");
     private final JLabel lblCycleDaysPill = BankingTheme.statusPill("—", BankingTheme.ACCENT_SOFT, BankingTheme.ACCENT);
+    private final JLabel lblAvailTitle = BankingTheme.kicker("DISPONIBLE DEL CICLO");
+    private final JLabel lblIncomeTitle = BankingTheme.kicker("INGRESOS DEL CICLO");
+    private final JLabel lblSpentTitle = BankingTheme.kicker("GASTADO EN EL CICLO");
     private final JLabel lblHeroAvail = BankingTheme.heroValue("$0.00", BankingTheme.TEXT);
     private final JLabel lblHeroSafe = BankingTheme.mutedLabel("Tope diario seguro: $0.00/día");
     private final JLabel lblAntPill = BankingTheme.statusPill("Hormiga: $0.00", BankingTheme.AMBER_SOFT, BankingTheme.AMBER);
@@ -104,13 +107,13 @@ public final class DashboardPanel extends JPanel {
 
         JPanel mainMetric = new JPanel(new GridLayout(3, 1, 0, 2));
         mainMetric.setOpaque(false);
-        mainMetric.add(BankingTheme.kicker("DISPONIBLE DEL CICLO"));
+        mainMetric.add(lblAvailTitle);
         mainMetric.add(lblHeroAvail);
         mainMetric.add(lblHeroSafe);
         heroMid.add(mainMetric);
-        heroMid.add(miniMetric("INGRESOS DEL CICLO", lblCycleIncome, lblCycleIncomeSub));
-        heroMid.add(miniMetric("GASTADO EN EL CICLO", lblCycleSpent, lblCycleSpentSub));
-        heroMid.add(miniMetric("PROYECCIÓN DE AHORRO", lblCycleProj, lblCycleProjSub));
+        heroMid.add(miniMetric(lblIncomeTitle, lblCycleIncome, lblCycleIncomeSub));
+        heroMid.add(miniMetric(lblSpentTitle, lblCycleSpent, lblCycleSpentSub));
+        heroMid.add(miniMetric(BankingTheme.kicker("PROYECCIÓN DE AHORRO"), lblCycleProj, lblCycleProjSub));
         hero.add(heroMid, BorderLayout.CENTER);
 
         JPanel heroFoot = new JPanel(new BorderLayout(0, 6));
@@ -239,7 +242,36 @@ public final class DashboardPanel extends JPanel {
         BalancesSummary bal = ctx.ledger.getBalancesSummary();
         QuickViews qv = ctx.analytics.getQuickViews(today);
 
+        String ctype = cy.cycle().cycleType().toLowerCase();
+        String incomeLabel = switch (ctype) {
+            case "mensual" -> "INGRESOS MENSUALES";
+            case "quincenal" -> "INGRESOS QUINCENALES";
+            case "catorcenal" -> "INGRESOS CATORCENALES";
+            default -> "INGRESOS DEL CICLO";
+        };
+        String availLabel = switch (ctype) {
+            case "mensual" -> "DISPONIBLE DEL MES";
+            case "quincenal" -> "DISPONIBLE DE LA QUINCENA";
+            case "catorcenal" -> "DISPONIBLE DE LA CATORCENA";
+            default -> "DISPONIBLE DEL CICLO";
+        };
+        String spentLabel = switch (ctype) {
+            case "mensual" -> "GASTADO EN EL MES";
+            case "quincenal" -> "GASTADO EN LA QUINCENA";
+            case "catorcenal" -> "GASTADO EN LA CATORCENA";
+            default -> "GASTADO EN EL CICLO";
+        };
+        String incomePhrase = switch (ctype) {
+            case "mensual" -> "ingresos mensuales";
+            case "quincenal" -> "ingresos quincenales";
+            case "catorcenal" -> "ingresos catorcenales";
+            default -> "ingresos del ciclo activo";
+        };
+
         lblCycleKicker.setText("CICLO " + cy.cycle().cycleType().toUpperCase() + " ACTIVO");
+        lblAvailTitle.setText(availLabel);
+        lblIncomeTitle.setText(incomeLabel);
+        lblSpentTitle.setText(spentLabel);
         lblCycleDates.setText(cy.cycle().label());
         lblCycleDaysPill.setText("Día " + cy.elapsedDays() + " de " + cy.cycle().totalDays() + " · Restan " + cy.remainingDays() + "d");
         lblAntPill.setText("Hormiga: " + Money.formatUsd(cy.antExpensesCents()) + " (" + cy.antSharePct() + "%)");
@@ -254,11 +286,15 @@ public final class DashboardPanel extends JPanel {
         lblCycleSpentSub.setText("Líquido " + Money.formatUsd(cy.liquidExpensesCents()) + " · Crédito " + Money.formatUsd(cy.creditExpensesCents()));
         lblCycleProj.setText(Money.formatUsd(cy.projectedNetSavingsCents()));
         lblCycleProj.setForeground(cy.projectedNetSavingsCents() >= 0 ? BankingTheme.EMERALD : BankingTheme.RED);
-        lblCycleProjSub.setText("Capacidad de ahorro: " + cy.savingsCapacityPct() + "%");
+        if (cy.elapsedDays() < 4) {
+            lblCycleProjSub.setText("Saldo restante (" + cy.savingsCapacityPct() + "%) · Ritmo desde día 4");
+        } else {
+            lblCycleProjSub.setText("A ritmo de " + Money.formatUsd(cy.dailyBurnCents()) + "/día al cierre");
+        }
 
         int pct = cy.totalIncomeCents() > 0 ? (int) Math.min(100, Math.round((cy.totalExpensesCents() * 100.0) / cy.totalIncomeCents())) : 0;
         cycleProgress.setProgress(pct, pct > 95 ? BankingTheme.RED : pct > 75 ? BankingTheme.AMBER : BankingTheme.ACCENT);
-        lblProgressCaption.setText("Has consumido el " + pct + "% de tus ingresos del ciclo activo.");
+        lblProgressCaption.setText("Has consumido el " + pct + "% de tus " + incomePhrase + ".");
 
         lblCash.setText(Money.formatUsd(bal.cashCents()));
         lblDebit.setText(Money.formatUsd(bal.debitCents()));
@@ -316,14 +352,14 @@ public final class DashboardPanel extends JPanel {
         }
     }
 
-    private JPanel miniMetric(String kicker, JLabel val, JLabel sub) {
+    private JPanel miniMetric(JLabel kickerLabel, JLabel val, JLabel sub) {
         JPanel p = new JPanel(new GridLayout(3, 1, 0, 2));
         p.setOpaque(false);
         p.setBorder(BorderFactory.createCompoundBorder(
                 new MatteBorder(0, 1, 0, 0, BankingTheme.BORDER),
                 new EmptyBorder(0, 16, 0, 0)
         ));
-        p.add(BankingTheme.kicker(kicker));
+        p.add(kickerLabel);
         p.add(val);
         p.add(sub);
         return p;
