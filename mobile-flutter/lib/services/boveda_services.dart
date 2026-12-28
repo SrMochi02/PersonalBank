@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../core/i18n.dart';
 import '../core/models.dart';
 import '../data/local_db.dart';
 
@@ -714,21 +715,21 @@ class BovedaRepository {
         int prio = 0;
         double factor = 0.25;
         if (ant) {
-          reasons.add('Gasto hormiga (${occ}x)');
+          reasons.add(S.isEn ? 'Small leak (${occ}x)' : 'Gasto hormiga (${occ}x)');
           prio += 4;
           factor = 0.50;
         } else if (smallRep) {
-          reasons.add('Fuga repetida ($occ compras pequeñas)');
+          reasons.add(S.isEn ? 'Repeated small leak ($occ purchases)' : 'Fuga repetida ($occ compras pequeñas)');
           prio += 3;
           factor = 0.45;
         }
         if (isExc) {
-          reasons.add('Categoría excedida');
+          reasons.add(S.isEn ? 'Over-budget category' : 'Categoría excedida');
           prio += 2;
           factor = max(factor, 0.35);
         }
         if (isDisc) {
-          reasons.add('Consumo recortable');
+          reasons.add(S.isEn ? 'Discretionary spending' : 'Consumo recortable');
           prio += 1;
           factor = max(factor, 0.30);
         }
@@ -754,11 +755,13 @@ class BovedaRepository {
             (!isDisc && share >= 22.0 && !coveredCats.contains(cat))) {
           final rate = isDisc ? 0.30 : 0.15;
           cuts.add({
-            'name': 'Total $cat',
+            'name': 'Total ${S.categoryLabel(cat)}',
             'category': cat,
             'occ': 1,
             'total_cents': spent,
-            'reason': 'Consume ${share.toStringAsFixed(1)}% de tus ingresos (bajar ${(rate * 100).round()}%)',
+            'reason': S.isEn
+                ? 'Uses ${share.toStringAsFixed(1)}% of income (cut ${(rate * 100).round()}%)'
+                : 'Consume ${share.toStringAsFixed(1)}% de tus ingresos (bajar ${(rate * 100).round()}%)',
             'suggested_saving_cents': (spent * rate).round(),
             'priority': isDisc ? 2 : 1,
           });
@@ -772,11 +775,11 @@ class BovedaRepository {
           final cat = (t['category'] as String?) ?? 'Otros';
           final desc = ((t['description'] as String?) ?? '').trim();
           cuts.add({
-            'name': desc.isEmpty ? cat : desc,
+            'name': desc.isEmpty ? S.categoryLabel(cat) : desc,
             'category': cat,
             'occ': 1,
             'total_cents': tot,
-            'reason': 'Mayor gasto del periodo (evaluar reducir 20%)',
+            'reason': S.isEn ? 'Top expense this period (consider cutting 20%)' : 'Mayor gasto del periodo (evaluar reducir 20%)',
             'suggested_saving_cents': (tot * 0.20).round(),
             'priority': 1,
           });
@@ -814,9 +817,13 @@ class BovedaRepository {
     }
 
     final remDays = cycle.remainingDays(now);
-    final timingAdvice = remDays <= 3
-        ? '¡Buen momento! Faltan $remDays días para cerrar tu ${cycle.cycleType} — ideal para analizar tus gastos.'
-        : 'Puedes correr este análisis cuando quieras · Recomendado al cierre de tu quincena o fin de mes (faltan ${remDays}d).';
+    final timingAdvice = S.isEn
+        ? (remDays <= 3
+            ? 'Great timing! $remDays days left to close your ${S.cycleLabel(cycle.cycleType)} — ideal to review expenses.'
+            : 'Run this analysis anytime · Recommended at the end of your pay cycle or month (${remDays}d left).')
+        : (remDays <= 3
+            ? '¡Buen momento! Faltan $remDays días para cerrar tu ${cycle.cycleType} — ideal para analizar tus gastos.'
+            : 'Puedes correr este análisis cuando quieras · Recomendado al cierre de tu quincena o fin de mes (faltan ${remDays}d).');
 
     return {
       'cycle': cycle,

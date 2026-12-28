@@ -1,5 +1,6 @@
 package com.bovedalocal.ui;
 
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Models.*;
 import static com.bovedalocal.model.Models.*;
 import com.bovedalocal.model.Money;
@@ -9,8 +10,7 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * Diálogo estilo Apple para editar LITERALMENTE TODOS los campos de cualquier gasto o movimiento ya realizado:
- * tipo, cuenta origen/destino, monto, concepto, categoría, subcategoría, fecha/hora, nota y marca hormiga.
+ * Diálogo estilo Apple para editar TODOS los campos de cualquier gasto o movimiento ya realizado (ES/EN).
  */
 public final class EditTransactionDialog extends JDialog {
     private record AccOpt(String id, String label) {
@@ -22,7 +22,7 @@ public final class EditTransactionDialog extends JDialog {
     }
 
     public EditTransactionDialog(Frame owner, AppContext ctx, TransactionRecord tx) {
-        super(owner, "Editar Movimiento Completo", true);
+        super(owner, I18n.t("edit.title"), true);
         var icons = BankingTheme.loadAppIcons();
         if (!icons.isEmpty()) setIconImages(icons);
 
@@ -32,17 +32,17 @@ public final class EditTransactionDialog extends JDialog {
 
         JPanel head = new JPanel(new GridLayout(2, 1, 0, 3));
         head.setOpaque(false);
-        head.add(BankingTheme.sectionTitle("Editar Movimiento"));
-        head.add(BankingTheme.mutedLabel("Puedes corregir categoría, monto, cuenta, tipo, fecha o cualquier detalle. Se sincroniza por LAN."));
+        head.add(BankingTheme.sectionTitle(I18n.t("edit.h1")));
+        head.add(BankingTheme.mutedLabel(I18n.t("edit.sub")));
         root.add(head, BorderLayout.NORTH);
 
         JPanel form = BankingTheme.card(new GridBagLayout());
 
         TypeOpt[] types = {
-                new TypeOpt("expense", "Gasto"),
-                new TypeOpt("income", "Ingreso"),
-                new TypeOpt("bonus", "Bono / Extra"),
-                new TypeOpt("transfer", "Transferencia / Retiro")
+                new TypeOpt("expense", I18n.t("tx.expense")),
+                new TypeOpt("income", I18n.t("tx.income")),
+                new TypeOpt("bonus", I18n.t("tx.bonus")),
+                new TypeOpt("transfer", I18n.t("tx.transfer"))
         };
         JComboBox<TypeOpt> cbType = new JComboBox<>(types);
         BankingTheme.styleCombo(cbType);
@@ -55,7 +55,7 @@ public final class EditTransactionDialog extends JDialog {
         BankingTheme.styleCombo(cbAcc);
         BankingTheme.styleCombo(cbTgt);
         for (AccountBalance a : ctx.ledger.getBalancesSummary().accounts()) {
-            AccOpt o = new AccOpt(a.id(), a.name() + " (" + a.accountType() + ")");
+            AccOpt o = new AccOpt(a.id(), I18n.accountNameLabel(a.name()) + " (" + I18n.accountTypeLabel(a.accountType()) + ")");
             cbAcc.addItem(o);
             cbTgt.addItem(o);
             if (a.id().equals(tx.accountId())) cbAcc.setSelectedItem(o);
@@ -64,9 +64,9 @@ public final class EditTransactionDialog extends JDialog {
 
         JTextField tfAmount = BankingTheme.textField(14);
         tfAmount.setText(Money.formatPlainUsd(tx.totalCents()));
-        JComboBox<String> cbCat = BankingTheme.comboBox(DEFAULT_CATEGORIES);
+        JComboBox<String> cbCat = BankingTheme.comboBox(I18n.localizedCategories(DEFAULT_CATEGORIES));
         cbCat.setEditable(true);
-        cbCat.setSelectedItem(tx.category());
+        cbCat.setSelectedItem(I18n.categoryLabel(tx.category()));
         JTextField tfSub = BankingTheme.textField(16);
         tfSub.setText(tx.subcategory());
         JTextField tfDesc = BankingTheme.textField(18);
@@ -75,7 +75,7 @@ public final class EditTransactionDialog extends JDialog {
         tfDate.setText(tx.occurredAt().replace("T", " ").substring(0, Math.min(16, tx.occurredAt().length())));
         JTextField tfAudit = BankingTheme.textField(18);
         tfAudit.setText(tx.auditNote());
-        JCheckBox chkAnt = new JCheckBox("Marcar como Gasto Hormiga", tx.isAntExpense());
+        JCheckBox chkAnt = new JCheckBox(I18n.t("dash.quick_ant"), tx.isAntExpense());
         chkAnt.setBackground(BankingTheme.CARD);
         chkAnt.setForeground(BankingTheme.AMBER);
         chkAnt.setFont(BankingTheme.FONT_BOLD);
@@ -91,31 +91,31 @@ public final class EditTransactionDialog extends JDialog {
         syncVisibility.run();
 
         int r = 0;
-        BankingTheme.addFormRow(form, r++, "Tipo de movimiento", cbType);
-        BankingTheme.addFormRow(form, r++, "Cuenta Origen", cbAcc);
-        BankingTheme.addFormRow(form, r++, "Cuenta Destino (si es transferencia)", cbTgt);
-        BankingTheme.addFormRow(form, r++, "Monto (" + Money.getActiveCurrencyCode() + ")", tfAmount);
-        BankingTheme.addFormRow(form, r++, "Concepto / Descripción", tfDesc);
-        BankingTheme.addFormRow(form, r++, "Categoría", cbCat);
-        BankingTheme.addFormRow(form, r++, "Subcategoría", tfSub);
-        BankingTheme.addFormRow(form, r++, "Fecha / Hora (AAAA-MM-DD HH:mm)", tfDate);
-        BankingTheme.addFormRow(form, r++, "Nota", tfAudit);
-        BankingTheme.addFormRow(form, r, "Etiqueta", chkAnt);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.type"), cbType);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.acc_from"), cbAcc);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.acc_to"), cbTgt);
+        BankingTheme.addFormRow(form, r++, I18n.tf("edit.amount", Money.getActiveCurrencyCode()), tfAmount);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.desc"), tfDesc);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.cat"), cbCat);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.subcat"), tfSub);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.datetime"), tfDate);
+        BankingTheme.addFormRow(form, r++, I18n.t("edit.note"), tfAudit);
+        BankingTheme.addFormRow(form, r, I18n.t("edit.tag"), chkAnt);
         root.add(form, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         footer.setOpaque(false);
-        JButton btnDelete = BankingTheme.dangerButton("Eliminar");
+        JButton btnDelete = BankingTheme.dangerButton(I18n.t("edit.delete"));
         btnDelete.addActionListener(e -> {
-            if (JOptionPane.showConfirmDialog(this, "¿Eliminar este movimiento?", "Confirmar", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            if (JOptionPane.showConfirmDialog(this, I18n.t("ledger.msg.conf_del"), I18n.t("app.confirm"), JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
                 ctx.ledger.deleteTransaction(tx.id());
                 ctx.notifyDataChanged();
                 dispose();
             }
         });
-        JButton btnCancel = BankingTheme.secondaryButton("Cancelar");
+        JButton btnCancel = BankingTheme.secondaryButton(I18n.t("app.cancel"));
         btnCancel.addActionListener(e -> dispose());
-        JButton btnSave = BankingTheme.primaryButton("Guardar Cambios");
+        JButton btnSave = BankingTheme.primaryButton(I18n.t("app.save_changes"));
         btnSave.addActionListener(e -> {
             try {
                 TypeOpt selType = (TypeOpt) cbType.getSelectedItem();
@@ -130,7 +130,7 @@ public final class EditTransactionDialog extends JDialog {
                         acc != null ? acc.id() : tx.accountId(),
                         "transfer".equals(newType) && tgt != null ? tgt.id() : null,
                         Money.parseUsdToCents(tfAmount.getText()),
-                        String.valueOf(cbCat.getSelectedItem()),
+                        I18n.categoryToCanonical(String.valueOf(cbCat.getSelectedItem())),
                         tfSub.getText(),
                         tfDesc.getText(),
                         rawDate,
@@ -140,7 +140,7 @@ public final class EditTransactionDialog extends JDialog {
                 ctx.notifyDataChanged();
                 dispose();
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Error al guardar", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("edit.save_err"), JOptionPane.ERROR_MESSAGE);
             }
         });
         footer.add(btnDelete);

@@ -1,5 +1,6 @@
 package com.bovedalocal.ui;
 
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Ids;
 import com.bovedalocal.model.Models.AccountBalance;
 import com.bovedalocal.model.Money;
@@ -10,7 +11,7 @@ import java.awt.*;
 import java.util.List;
 
 /**
- * Diálogo rápido estilo Apple para mover dinero entre cuentas sin inflar gastos (dimensionado +10%, cero recortes).
+ * Diálogo rápido estilo Apple para mover dinero entre cuentas sin inflar gastos (ES/EN).
  */
 public final class TransferDialog extends JDialog {
     private record AccOpt(String id, String type, String label) {
@@ -24,7 +25,7 @@ public final class TransferDialog extends JDialog {
     private final JTextField tfDate = BankingTheme.textField(14);
 
     public TransferDialog(Frame owner, AppContext ctx) {
-        super(owner, "Retirar Efectivo o Mover entre Cuentas", true);
+        super(owner, I18n.t("transfer.title"), true);
         var icons = BankingTheme.loadAppIcons();
         if (!icons.isEmpty()) setIconImages(icons);
 
@@ -36,15 +37,15 @@ public final class TransferDialog extends JDialog {
         top.setOpaque(false);
         JPanel titles = new JPanel(new GridLayout(2, 1, 0, 3));
         titles.setOpaque(false);
-        titles.add(BankingTheme.sectionTitle("Mover Dinero entre Cuentas"));
-        titles.add(BankingTheme.mutedLabel("No se cuenta como gasto: mantiene intacto tu saldo líquido total."));
+        titles.add(BankingTheme.sectionTitle(I18n.t("transfer.h1")));
+        titles.add(BankingTheme.mutedLabel(I18n.t("transfer.sub")));
         top.add(titles, BorderLayout.NORTH);
 
         JPanel presets = new JPanel(new GridLayout(1, 3, 10, 0));
         presets.setOpaque(false);
-        JButton btnAtm = BankingTheme.emeraldButton("Sacar Efectivo");
-        JButton btnPayCard = BankingTheme.amberButton("Pagar Tarjeta");
-        JButton btnSaveAcc = BankingTheme.secondaryButton("A Ahorros");
+        JButton btnAtm = BankingTheme.emeraldButton(I18n.t("transfer.preset_atm"));
+        JButton btnPayCard = BankingTheme.amberButton(I18n.t("transfer.preset_card"));
+        JButton btnSaveAcc = BankingTheme.secondaryButton(I18n.t("transfer.preset_sav"));
         presets.add(btnAtm);
         presets.add(btnPayCard);
         presets.add(btnSaveAcc);
@@ -55,53 +56,54 @@ public final class TransferDialog extends JDialog {
         BankingTheme.styleCombo(cbTo);
         List<AccountBalance> accounts = ctx.ledger.getBalancesSummary().accounts();
         for (AccountBalance a : accounts) {
-            AccOpt opt = new AccOpt(a.id(), a.accountType(), a.name() + " (" + Money.formatUsd("credit".equals(a.accountType()) ? a.debtCents() : a.balanceCents()) + ")");
+            AccOpt opt = new AccOpt(a.id(), a.accountType(),
+                    I18n.accountNameLabel(a.name()) + " (" + Money.formatUsd("credit".equals(a.accountType()) ? a.debtCents() : a.balanceCents()) + ")");
             cbFrom.addItem(opt);
             cbTo.addItem(opt);
         }
 
         selectByType(cbFrom, "debit");
         selectByType(cbTo, "cash");
-        tfDesc.setText("Retiro de efectivo");
+        tfDesc.setText(I18n.t("transfer.def_atm"));
         tfDate.setText(Ids.todayIso());
 
         btnAtm.addActionListener(e -> {
             selectByType(cbFrom, "debit");
             selectByType(cbTo, "cash");
-            tfDesc.setText("Retiro de efectivo");
+            tfDesc.setText(I18n.t("transfer.def_atm"));
             tfAmount.requestFocusInWindow();
         });
         btnPayCard.addActionListener(e -> {
             selectByType(cbFrom, "debit");
             selectByType(cbTo, "credit");
-            tfDesc.setText("Pago de tarjeta de crédito");
+            tfDesc.setText(I18n.t("transfer.def_card"));
             tfAmount.requestFocusInWindow();
         });
         btnSaveAcc.addActionListener(e -> {
             selectByType(cbFrom, "debit");
             selectByType(cbTo, "savings");
-            tfDesc.setText("Aporte a ahorros");
+            tfDesc.setText(I18n.t("transfer.def_sav"));
             tfAmount.requestFocusInWindow();
         });
 
         JPanel form = BankingTheme.card(new GridBagLayout());
-        BankingTheme.addFormRow(form, 0, "Cuenta Origen (de donde sale)", cbFrom);
-        BankingTheme.addFormRow(form, 1, "Cuenta Destino (a donde entra)", cbTo);
-        BankingTheme.addFormRow(form, 2, "Monto (" + Money.getActiveCurrencyCode() + ")", tfAmount);
-        BankingTheme.addFormRow(form, 3, "Concepto", tfDesc);
-        BankingTheme.addFormRow(form, 4, "Fecha", tfDate);
+        BankingTheme.addFormRow(form, 0, I18n.t("transfer.from"), cbFrom);
+        BankingTheme.addFormRow(form, 1, I18n.t("transfer.to"), cbTo);
+        BankingTheme.addFormRow(form, 2, I18n.tf("edit.amount", Money.getActiveCurrencyCode()), tfAmount);
+        BankingTheme.addFormRow(form, 3, I18n.t("dash.col.concept"), tfDesc);
+        BankingTheme.addFormRow(form, 4, I18n.t("dash.col.date"), tfDate);
         root.add(form, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         footer.setOpaque(false);
-        JButton btnCancel = BankingTheme.secondaryButton("Cancelar");
+        JButton btnCancel = BankingTheme.secondaryButton(I18n.t("app.cancel"));
         btnCancel.addActionListener(e -> dispose());
-        JButton btnConfirm = BankingTheme.primaryButton("Registrar Movimiento");
+        JButton btnConfirm = BankingTheme.primaryButton(I18n.t("transfer.save"));
         btnConfirm.addActionListener(e -> {
             try {
                 AccOpt from = (AccOpt) cbFrom.getSelectedItem();
                 AccOpt to = (AccOpt) cbTo.getSelectedItem();
-                if (from == null || to == null) throw new IllegalStateException("Faltan cuentas configuradas");
+                if (from == null || to == null) throw new IllegalStateException(I18n.t("dash.err_no_profile"));
                 long cents = Money.parseUsdToCents(tfAmount.getText());
                 ctx.ledger.recordTransaction(
                         "transfer", from.id(), to.id(), cents,
@@ -111,7 +113,7 @@ public final class TransferDialog extends JDialog {
                 ctx.notifyDataChanged();
                 dispose();
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
             }
         });
         footer.add(btnCancel);

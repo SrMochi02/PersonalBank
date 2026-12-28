@@ -1,5 +1,6 @@
 package com.bovedalocal.ui;
 
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Models.Profile;
 
 import javax.swing.*;
@@ -12,36 +13,29 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Ventana principal nativa de escritorio (Java 21) con diseño limpio estilo Apple macOS.
+ * Ventana principal nativa de escritorio (Java 21) con diseño limpio estilo Apple macOS y soporte bilingüe ES/EN en vivo.
  */
 public final class MainFrame extends JFrame {
     private final AppContext ctx;
-    private final CardLayout cardLayout = new CardLayout();
-    private final JPanel contentCards = new JPanel(cardLayout);
+    private CardLayout cardLayout;
+    private JPanel contentCards;
     private final Map<String, BankingTheme.AppleButton> navButtons = new LinkedHashMap<>();
 
-    private final JLabel lblTopTitle = new JLabel("Resumen");
-    private final JLabel lblTopSub = BankingTheme.mutedLabel("Control de flujo de caja · USD ($) · 100% sin IA");
-    private final JLabel lblLanBadge = BankingTheme.statusPill("LAN Activo", BankingTheme.EMERALD_SOFT, BankingTheme.EMERALD);
-    private final JLabel lblSidebarUser = new JLabel("Titular");
-    private final JLabel lblSidebarPin = BankingTheme.mutedLabel("PIN LAN: —");
-    private final JLabel lblBrandSub = BankingTheme.mutedLabel("Finanzas · USD");
+    private JLabel lblTopTitle;
+    private JLabel lblTopSub;
+    private JLabel lblLanBadge;
+    private JLabel lblSidebarUser;
+    private JLabel lblSidebarPin;
+    private JLabel lblBrandSub;
 
-    private final DashboardPanel dashboardPanel;
-    private final VaultPanel vaultPanel;
-    private final LedgerPanel ledgerPanel;
-    private final AnalyticsPanel analyticsPanel;
-    private final ProductsPanel productsPanel;
-    private final SyncProfilePanel syncProfilePanel;
+    private DashboardPanel dashboardPanel;
+    private VaultPanel vaultPanel;
+    private LedgerPanel ledgerPanel;
+    private AnalyticsPanel analyticsPanel;
+    private ProductsPanel productsPanel;
+    private SyncProfilePanel syncProfilePanel;
 
-    private static final Map<String, String> SUBTITLES = Map.of(
-            "dashboard", "Tu resumen financiero del ciclo activo",
-            "vault", "Tus cuentas de ahorro y metas aparte de tu gasto diario",
-            "ledger", "Movimientos detallados por ítem, cuentas separadas y gastos hormiga",
-            "analytics", "Reglas deterministas sin IA: ahorro proyectado, Top 3 excesos y recortes",
-            "products", "Catálogo manual de productos (crear, editar, borrar) y comparador de canasta",
-            "sync", "Emparejamiento LAN con tu Android y configuración del ciclo de pago"
-    );
+    private String currentViewKey = "dashboard";
 
     public MainFrame(AppContext ctx) {
         super("PersonalBank");
@@ -63,6 +57,33 @@ public final class MainFrame extends JFrame {
                 System.exit(0);
             }
         });
+
+        buildUiTree();
+
+        ctx.addRefreshListener(this::refreshAll);
+        I18n.addLanguageListener(() -> SwingUtilities.invokeLater(this::buildUiTree));
+
+        Profile prof = ctx.ledger.getProfile();
+        if (prof == null || !prof.onboardingCompleted()) {
+            SwingUtilities.invokeLater(() -> {
+                OnboardingDialog dlg = new OnboardingDialog(this, ctx);
+                dlg.setVisible(true);
+                refreshAll();
+            });
+        }
+    }
+
+    private void buildUiTree() {
+        navButtons.clear();
+        cardLayout = new CardLayout();
+        contentCards = new JPanel(cardLayout);
+
+        lblTopTitle = new JLabel(I18n.t("nav.dashboard"));
+        lblTopSub = BankingTheme.mutedLabel(I18n.t("nav.sub.dashboard"));
+        lblLanBadge = BankingTheme.statusPill(I18n.t("app.lan_active"), BankingTheme.EMERALD_SOFT, BankingTheme.EMERALD);
+        lblSidebarUser = new JLabel("—");
+        lblSidebarPin = BankingTheme.mutedLabel("PIN LAN: —");
+        lblBrandSub = BankingTheme.mutedLabel(I18n.t("app.finance") + " · USD");
 
         dashboardPanel = new DashboardPanel(ctx, this::openBonusDialog);
         vaultPanel = new VaultPanel(ctx);
@@ -90,23 +111,36 @@ public final class MainFrame extends JFrame {
         root.add(right, BorderLayout.CENTER);
 
         setContentPane(root);
-
-        ctx.addRefreshListener(this::refreshAll);
-        selectView("dashboard", "Resumen");
+        selectView(currentViewKey);
         refreshAll();
+        revalidate();
+        repaint();
+    }
 
-        Profile prof = ctx.ledger.getProfile();
-        if (prof == null || !prof.onboardingCompleted()) {
-            SwingUtilities.invokeLater(() -> {
-                OnboardingDialog dlg = new OnboardingDialog(this, ctx);
-                dlg.setVisible(true);
-                refreshAll();
-            });
-        }
+    private String viewTitle(String key) {
+        return switch (key) {
+            case "vault" -> I18n.t("nav.goals");
+            case "ledger" -> I18n.t("nav.ledger");
+            case "analytics" -> I18n.t("nav.analytics");
+            case "products" -> I18n.t("nav.products");
+            case "sync" -> I18n.t("nav.sync");
+            default -> I18n.t("nav.dashboard");
+        };
+    }
+
+    private String viewSubtitle(String key) {
+        return switch (key) {
+            case "vault" -> I18n.t("nav.sub.goals");
+            case "ledger" -> I18n.t("nav.sub.ledger");
+            case "analytics" -> I18n.t("nav.sub.analytics");
+            case "products" -> I18n.t("nav.sub.products");
+            case "sync" -> I18n.t("nav.sub.sync");
+            default -> I18n.t("nav.sub.dashboard");
+        };
     }
 
     private JPanel buildSidebar() {
-        JPanel sb = new JPanel(new BorderLayout(0, 20));
+        JPanel sb = new JPanel(new BorderLayout(0, 18));
         sb.setPreferredSize(new Dimension(246, 0));
         sb.setBackground(BankingTheme.SIDEBAR);
         sb.setBorder(BorderFactory.createCompoundBorder(
@@ -114,7 +148,6 @@ public final class MainFrame extends JFrame {
                 new EmptyBorder(22, 14, 18, 14)
         ));
 
-        // Brand con logo oficial
         JPanel brand = new JPanel(new BorderLayout(11, 0));
         brand.setOpaque(false);
         brand.setBorder(new EmptyBorder(0, 6, 4, 6));
@@ -130,35 +163,48 @@ public final class MainFrame extends JFrame {
         brand.add(brandText, BorderLayout.CENTER);
         sb.add(brand, BorderLayout.NORTH);
 
-        // Grouped navigation
         JPanel navWrap = new JPanel();
         navWrap.setLayout(new BoxLayout(navWrap, BoxLayout.Y_AXIS));
         navWrap.setOpaque(false);
 
-        navWrap.add(sectionHeader("PRINCIPAL"));
+        navWrap.add(sectionHeader(I18n.t("nav.section.main")));
         navWrap.add(Box.createVerticalStrut(4));
-        addNavBtn(navWrap, "dashboard", "Resumen");
-        addNavBtn(navWrap, "vault", "Metas");
-        addNavBtn(navWrap, "ledger", "Libro Mayor");
-        addNavBtn(navWrap, "analytics", "Análisis");
+        addNavBtn(navWrap, "dashboard", I18n.t("nav.dashboard"));
+        addNavBtn(navWrap, "vault", I18n.t("nav.goals"));
+        addNavBtn(navWrap, "ledger", I18n.t("nav.ledger"));
+        addNavBtn(navWrap, "analytics", I18n.t("nav.analytics"));
 
         navWrap.add(Box.createVerticalStrut(16));
-        navWrap.add(sectionHeader("COMPRAS Y RED"));
+        navWrap.add(sectionHeader(I18n.t("nav.section.shop_net")));
         navWrap.add(Box.createVerticalStrut(4));
-        addNavBtn(navWrap, "products", "Productos y Canasta");
-        addNavBtn(navWrap, "sync", "Sync LAN y Perfil");
+        addNavBtn(navWrap, "products", I18n.t("nav.products"));
+        addNavBtn(navWrap, "sync", I18n.t("nav.sync"));
 
         sb.add(navWrap, BorderLayout.CENTER);
 
-        // Profile footer pill
+        // Footer: perfil + selector rápido de idioma ES / EN
+        JPanel footWrap = new JPanel(new BorderLayout(0, 8));
+        footWrap.setOpaque(false);
+
+        JPanel langRow = new JPanel(new GridLayout(1, 2, 6, 0));
+        langRow.setOpaque(false);
+        BankingTheme.AppleButton btnEs = I18n.isEnglish() ? BankingTheme.secondaryButton("Español") : BankingTheme.primaryButton("Español");
+        BankingTheme.AppleButton btnEn = I18n.isEnglish() ? BankingTheme.primaryButton("English") : BankingTheme.secondaryButton("English");
+        btnEs.addActionListener(e -> I18n.setLang("es"));
+        btnEn.addActionListener(e -> I18n.setLang("en"));
+        langRow.add(btnEs);
+        langRow.add(btnEn);
+        footWrap.add(langRow, BorderLayout.NORTH);
+
         JPanel foot = BankingTheme.card(new GridLayout(2, 1, 0, 3));
         foot.setBorder(new EmptyBorder(12, 14, 12, 14));
         lblSidebarUser.setFont(BankingTheme.FONT_BOLD);
         lblSidebarUser.setForeground(BankingTheme.TEXT);
         foot.add(lblSidebarUser);
         foot.add(lblSidebarPin);
-        sb.add(foot, BorderLayout.SOUTH);
+        footWrap.add(foot, BorderLayout.SOUTH);
 
+        sb.add(footWrap, BorderLayout.SOUTH);
         return sb;
     }
 
@@ -174,7 +220,7 @@ public final class MainFrame extends JFrame {
         BankingTheme.AppleButton b = BankingTheme.sidebarNavButton(label);
         b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
-        b.addActionListener(e -> selectView(key, label));
+        b.addActionListener(e -> selectView(key));
         navButtons.put(key, b);
         parent.add(b);
         parent.add(Box.createVerticalStrut(4));
@@ -199,13 +245,13 @@ public final class MainFrame extends JFrame {
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 2));
         right.setOpaque(false);
 
-        JButton btnTransfer = BankingTheme.secondaryButton("⇄ Retirar / Mover");
+        JButton btnTransfer = BankingTheme.secondaryButton(I18n.t("top.transfer"));
         btnTransfer.addActionListener(e -> openTransferDialog());
-        JButton btnBonus = BankingTheme.emeraldButton("+ Bono");
+        JButton btnBonus = BankingTheme.emeraldButton(I18n.t("top.bonus"));
         btnBonus.addActionListener(e -> openBonusDialog());
-        JButton btnQuick = BankingTheme.primaryButton("+ Gasto Rápido");
+        JButton btnQuick = BankingTheme.primaryButton(I18n.t("top.quick_expense"));
         btnQuick.addActionListener(e -> {
-            selectView("dashboard", "Resumen");
+            selectView("dashboard");
             dashboardPanel.focusQuickExpense();
         });
 
@@ -217,10 +263,11 @@ public final class MainFrame extends JFrame {
         return top;
     }
 
-    private void selectView(String key, String title) {
+    private void selectView(String key) {
+        currentViewKey = key;
         cardLayout.show(contentCards, key);
-        lblTopTitle.setText(title);
-        lblTopSub.setText(SUBTITLES.getOrDefault(key, ""));
+        lblTopTitle.setText(viewTitle(key));
+        lblTopSub.setText(viewSubtitle(key));
         for (var e : navButtons.entrySet()) {
             boolean active = e.getKey().equals(key);
             BankingTheme.AppleButton b = e.getValue();
@@ -233,20 +280,18 @@ public final class MainFrame extends JFrame {
     }
 
     private void openBonusDialog() {
-        BonusDialog dlg = new BonusDialog(this, ctx);
-        dlg.setVisible(true);
+        new BonusDialog(this, ctx).setVisible(true);
     }
 
     private void openTransferDialog() {
-        TransferDialog dlg = new TransferDialog(this, ctx);
-        dlg.setVisible(true);
+        new TransferDialog(this, ctx).setVisible(true);
     }
 
     public void refreshAll() {
         Profile p = ctx.ledger.getProfile();
         String curr = p != null ? p.currency() : com.bovedalocal.model.Money.getActiveCurrencyCode();
-        lblSidebarUser.setText(p != null ? p.name() : "Sin configurar");
-        lblBrandSub.setText("Finanzas · " + curr);
+        lblSidebarUser.setText(p != null ? p.name() : I18n.t("app.unconfigured"));
+        lblBrandSub.setText(I18n.t("app.finance") + " · " + curr);
         lblSidebarPin.setText("PIN LAN: " + ctx.deviceConfig.pairingToken());
         lblLanBadge.setText("LAN · " + ctx.lanServer.getLanUrl().replace("http://", ""));
         dashboardPanel.refresh();

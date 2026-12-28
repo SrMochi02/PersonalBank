@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'core/i18n.dart';
 import 'screens/home_shell.dart';
 import 'services/boveda_services.dart';
 
@@ -39,8 +40,10 @@ class BovedaLocalApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'PersonalBank',
+    return ValueListenableBuilder<String>(
+      valueListenable: S.langNotifier,
+      builder: (context, lang, _) => MaterialApp(
+        title: 'PersonalBank',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -104,6 +107,7 @@ class BovedaLocalApp extends StatelessWidget {
         ),
       ),
       home: HomeShell(repo: repo),
+      ),
     );
   }
 }

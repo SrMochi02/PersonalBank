@@ -1,6 +1,7 @@
 package com.bovedalocal.service;
 
 import com.bovedalocal.db.Database;
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Ids;
 import com.bovedalocal.model.Models.*;
 import static com.bovedalocal.model.Models.*;
@@ -595,21 +596,21 @@ public final class AnalyticsService {
             int prio = 0;
             double cutFactor = 0.25;
             if (b.explicitAnt()) {
-                reasons.add("Gasto hormiga (" + b.occ() + "x)");
+                reasons.add(I18n.tf("an.reason.ant", b.occ()));
                 prio += 4;
                 cutFactor = 0.50;
             } else if (smallRepeated) {
-                reasons.add("Fuga repetida (" + b.occ() + " compras pequeñas)");
+                reasons.add(I18n.tf("an.reason.rep", b.occ()));
                 prio += 3;
                 cutFactor = 0.45;
             }
             if (inExceeded) {
-                reasons.add("Categoría excedida");
+                reasons.add(I18n.t("an.reason.exc"));
                 prio += 2;
                 cutFactor = Math.max(cutFactor, 0.35);
             }
             if (inDiscretionary) {
-                reasons.add("Consumo recortable");
+                reasons.add(I18n.t("an.reason.disc"));
                 prio += 1;
                 cutFactor = Math.max(cutFactor, 0.30);
             }
@@ -629,8 +630,8 @@ public final class AnalyticsService {
                     || (!isDisc && sharePct >= 22.0 && !coveredCats.contains(st.category()))) {
                 double cutRate = isDisc ? 0.30 : 0.15;
                 long sug = Math.round(st.spentCents() * cutRate);
-                String reason = String.format(Locale.US, "Consume %.1f%% de tus ingresos (reducir %d%%)", sharePct, (int) (cutRate * 100));
-                richCuts.add(new CutCandidate("Total " + st.category(), st.category(), st.itemCount(),
+                String reason = I18n.tf("an.reason.share", sharePct, (int) (cutRate * 100));
+                richCuts.add(new CutCandidate("Total " + I18n.categoryLabel(st.category()), st.category(), st.itemCount(),
                         st.spentCents(), false, isDisc ? 2 : 1, reason, sug));
             }
         }
@@ -640,10 +641,10 @@ public final class AnalyticsService {
             expensesOnly.sort(Comparator.comparingLong(TransactionRecord::totalCents).reversed());
             for (int i = 0; i < Math.min(3, expensesOnly.size()); i++) {
                 TransactionRecord t = expensesOnly.get(i);
-                String name = t.description().isBlank() ? t.category() : t.description();
+                String name = t.description().isBlank() ? I18n.categoryLabel(t.category()) : t.description();
                 long sug = Math.round(t.totalCents() * 0.20);
                 richCuts.add(new CutCandidate(name, t.category(), 1, t.totalCents(),
-                        t.isAntExpense(), 1, "Mayor gasto del periodo (evaluar reducir 20%)", sug));
+                        t.isAntExpense(), 1, I18n.t("an.reason.top"), sug));
             }
         }
 
@@ -660,28 +661,29 @@ public final class AnalyticsService {
 
         int remDays = activeCycle.remainingDays(target);
         String timingAdvice = remDays <= 3
-                ? "¡Buen momento! Faltan " + remDays + " días para cerrar tu " + activeCycle.cycleType() + " — ideal para analizar tus gastos."
-                : "Puedes ejecutar este análisis cuando quieras · Recomendado al cierre de tu quincena o fin de mes (faltan " + remDays + "d).";
+                ? I18n.tf("an.timing_close", remDays, I18n.cycleTypeLabel(activeCycle.cycleType()))
+                : I18n.tf("an.timing_any", remDays);
 
         List<String> tips = new ArrayList<>();
         if (expensesOnly.isEmpty()) {
-            tips.add("Aún no tienes gastos registrados en este periodo. Registra tus compras del día a día para generar recomendaciones.");
+            tips.add(I18n.t("an.tip.empty"));
         } else {
             if (baseRep.antExpensesCents() > 0) {
-                tips.add("Tus gastos hormiga suman " + com.bovedalocal.model.Money.formatUsd(baseRep.antExpensesCents())
-                        + ". Recortarlos a la mitad libera +" + com.bovedalocal.model.Money.formatUsd(baseRep.antExpensesCents() / 2L) + ".");
+                tips.add(I18n.tf("an.tip.ant",
+                        com.bovedalocal.model.Money.formatUsd(baseRep.antExpensesCents()),
+                        com.bovedalocal.model.Money.formatUsd(baseRep.antExpensesCents() / 2L)));
             }
             if (!richCuts.isEmpty()) {
                 CutCandidate top = richCuts.get(0);
-                tips.add("Mayor oportunidad de ahorro: «" + top.productName() + "» (" + top.category() + ") — podrías rescatar +"
-                        + com.bovedalocal.model.Money.formatUsd(top.suggestedSavingCents()) + ".");
+                tips.add(I18n.tf("an.tip.top", top.productName(), I18n.categoryLabel(top.category()),
+                        com.bovedalocal.model.Money.formatUsd(top.suggestedSavingCents())));
             }
             if (realMetrics.realisticMonthlyProjectionCents() > 0) {
-                tips.add("Hoy estás ahorrando aprox. " + com.bovedalocal.model.Money.formatUsd(realMetrics.realisticMonthlyProjectionCents())
-                        + "/mes en Metas. Con estos recortes podrías subir a " + com.bovedalocal.model.Money.formatUsd(projectedWithCuts) + "/mes.");
+                tips.add(I18n.tf("an.tip.raise",
+                        com.bovedalocal.model.Money.formatUsd(realMetrics.realisticMonthlyProjectionCents()),
+                        com.bovedalocal.model.Money.formatUsd(projectedWithCuts)));
             } else {
-                tips.add("Aún no has depositado ahorro en Metas este mes. Recortando estos rubros podrías empezar ahorrando +"
-                        + com.bovedalocal.model.Money.formatUsd(monthlyExtra) + "/mes.");
+                tips.add(I18n.tf("an.tip.start", com.bovedalocal.model.Money.formatUsd(monthlyExtra)));
             }
         }
 

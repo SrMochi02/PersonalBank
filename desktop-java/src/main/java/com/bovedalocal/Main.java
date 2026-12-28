@@ -1,6 +1,7 @@
 package com.bovedalocal;
 
 import com.bovedalocal.db.Database;
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Models.DeviceConfig;
 import com.bovedalocal.net.LanSyncServer;
 import com.bovedalocal.ui.AppContext;
@@ -24,6 +25,7 @@ public final class Main {
 
         try {
             Path dataDir = resolvePersistentDataDir();
+            I18n.init(dataDir);
             DeviceConfig cfg = LanSyncServer.loadOrCreateConfig(dataDir.resolve("device_config.json"));
             Database db = new Database(dataDir.resolve("bovedalocal.db"));
             AppContext ctx = new AppContext(cfg, db);

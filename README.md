@@ -1,93 +1,101 @@
-# PersonalBank — Finanzas Personales Offline-First (PC + Android)
+<p align="right">
+  <strong>🇺🇸 English</strong> | <a href="README.es.md">🇪🇸 Español</a>
+</p>
 
-![Release](https://img.shields.io/badge/release-v1.7.0-0071E3?style=flat-square)
+# PersonalBank — Offline-First Personal Finance ERP (PC + Android)
+
+![Release](https://img.shields.io/badge/release-v1.8.0-0071E3?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-248A3D?style=flat-square)
-![100%25%20IA](https://img.shields.io/badge/desarrollado-100%25%20con%20IA-5856D6?style=flat-square)
-![Sin%20Fines%20de%20Lucro](https://img.shields.io/badge/proyecto-personal%20sin%20fines%20de%20lucro-1C1C1E?style=flat-square)
-![Offline--First](https://img.shields.io/badge/privacidad-100%25%20offline%20%7C%20sin%20nube-248A3D?style=flat-square)
+![Languages](https://img.shields.io/badge/languages-English%20%7C%20Espa%C3%B1ol-0071E3?style=flat-square)
+![100%25%20AI](https://img.shields.io/badge/built-100%25%20with%20AI-5856D6?style=flat-square)
+![Non--Profit](https://img.shields.io/badge/project-personal%20non--profit-1C1C1E?style=flat-square)
+![Offline--First](https://img.shields.io/badge/privacy-100%25%20offline%20%7C%20zero%20cloud-248A3D?style=flat-square)
 
-> **Proyecto personal sin fines de lucro · Creado 100% con Inteligencia Artificial (IA)**  
-> **PersonalBank** es una iniciativa personal, gratuita y de código abierto (Licencia MIT), sin fines comerciales, sin anuncios y sin suscripciones. Todo el diseño, arquitectura, código fuente (**Java 21** y **Flutter/Dart**), pruebas automatizadas y empaquetado fueron construidos **100% con IA**.  
-> *(En tiempo de ejecución, la aplicación es **100% determinista y offline-first**: no utiliza IA ni envía tus datos financieros a internet ni a servidores externos).*
-
----
-
-## ¿Para qué sirve PersonalBank? (Qué uso le puedes dar)
-
-Cualquier persona puede usar **PersonalBank** en su PC con Windows y en su teléfono Android para:
-
-1. **Controlar su quincena, catorcena o mes real:** registrar cuánto cobra en cada pago (incluso si una quincena es diferente a la otra), cuánto lleva gastado y cuánto le queda realmente disponible cada día.
-2. **Detectar y frenar gastos hormiga:** marcar y aislar pequeñas compras repetitivas (cafés, snacks, antojos) que silenciosamente consumen una gran parte del ingreso.
-3. **Separar cuentas con rigor bancario:** llevar aparte **Efectivo**, **Débito**, **Tarjeta de Crédito** (límite, deuda y disponible) y **Ahorros**, de modo que sacar efectivo de tu tarjeta o pagar tu crédito no distorsione tus gastos reales.
-4. **Ahorrar para múltiples metas en una misma cuenta:** crear varias metas (emergencias, tecnología, estudios, viajes) dentro de una sola cuenta de ahorro y ver el porcentaje real de cumplimiento de cada meta por separado al depositarle.
-5. **Analizar sus gastos y saber exactamente qué recortar:** ejecutar en cualquier momento (recomendado al cierre de quincena o fin de mes) un análisis determinista que revisa todos tus gastos y te muestra en qué rubros puedes reducir consumo y cuánto ahorro extra lograrías.
-6. **Comparar precios de supermercado:** llevar tu propio catálogo manual de productos y precios por tienda (con respaldo CSV) para saber dónde te sale más barata tu compra antes de ir al súper.
-7. **Llevar finanzas de más de una persona en el mismo celular:** crear perfiles independientes en Android (por ejemplo, personal, pareja, familiar o negocio) con bases de datos 100% separadas.
+> **Personal Non-Profit Project · Built 100% with Artificial Intelligence (AI)**  
+> **PersonalBank** is a free, open-source (MIT License), personal non-profit project — with no commercial goals, no ads, and no subscriptions. Every piece of the design, architecture, source code (**Java 21** & **Flutter/Dart**), automated test suite, and packaging was created **100% with AI**.  
+> *(At runtime, the application is **100% deterministic and offline-first**: it uses zero AI/LLMs and never sends your financial data to the internet or external servers).*
 
 ---
 
-## ¿Qué beneficios obtienes?
+## What Can You Use PersonalBank For?
 
-- **100% gratis y sin fines de lucro:** sin planes premium, sin muros de pago, sin publicidad y sin recopilar tu información.
-- **Privacidad total (cero nube):** tus finanzas viven únicamente en SQLite dentro de tu PC y tu teléfono. Nadie más tiene acceso a tus cuentas, ingresos ni gastos.
-- **Funciona sin internet:** registra gastos en la calle sin datos móviles y sin tener la PC encendida.
-- **Sincronización privada en tu Wi-Fi (LAN):** al volver a casa, sincroniza tu Android y tu PC directamente por tu red local con PIN de 6 dígitos (cero duplicados y visor humano si editaste lo mismo en ambos lados).
-- **Ahorro real, sin cifras infladas:** el cálculo de ahorro se basa en lo que de verdad apartas en tus **Metas / Ahorros**, no en suponer que todo el dinero sin gastar del mes es ahorro.
-- **Multimoneda global (160+ monedas ISO 4217):** funciona con la moneda de tu país e incluye conversor con tasas en caché offline.
-- **En evolución continua:** esta es la **Release Oficial v1.7.0**, y el proyecto seguirá recibiendo mejoras y nuevas actualizaciones.
+Anyone can use **PersonalBank** on their Windows PC and Android phone to:
+
+1. **Master your real pay cycle (monthly, semi-monthly, or bi-weekly):** track what you actually earn per paycheck (including unequal first/second half-month paychecks), what you have spent, and your safe daily spending limit.
+2. **Expose and stop "small leak" expenses:** flag and isolate tiny recurring purchases (coffee, snacks, impulse buys) that silently drain your income.
+3. **Separate accounts with banking rigor:** keep **Cash**, **Debit**, **Credit Card** (limit, debt, and available credit), and **Savings** strictly isolated so ATM withdrawals or card payments never distort your real spending.
+4. **Track multiple savings goals inside one account:** create separate goals (Emergency Fund, Phone, Education, Travel) under a single savings account and watch each goal's independent progress percentage rise as you fund it.
+5. **Diagnose your spending and see exactly what to cut:** run a deterministic on-demand analysis anytime (recommended at pay-cycle close or month-end) that audits all your expenses, tells you where you can cut back, and shows how much extra you could save.
+6. **Compare local supermarket prices:** maintain your own manual product & price catalog across stores (with CSV backup/import) to see where your grocery basket is cheapest before shopping.
+7. **Manage multiple people's finances on one Android phone:** create isolated user profiles (e.g., personal, partner, family, side business) with 100% separate SQLite databases.
+8. **Switch between English and Spanish live:** change languages anytime on PC or Android without restarting and without ever splitting categories or breaking LAN sync.
 
 ---
 
-## Arquitectura y estructura del proyecto
+## Key Benefits
+
+- **100% free & non-profit:** no premium tiers, no paywalls, no ads, and zero telemetry.
+- **Total privacy (zero cloud):** your ledger lives solely in local SQLite databases on your PC and phone. Nobody else has access to your balances, salary, or expenses.
+- **Works completely offline:** log expenses anywhere without mobile data and without your PC turned on.
+- **Private home Wi-Fi sync (LAN):** when you get home, sync Android and PC directly over your local Wi-Fi using a 6-digit PIN — zero duplicates and a human-readable conflict viewer if you edited the same record on both devices.
+- **Real savings, never inflated numbers:** savings metrics measure money actually set aside in **Goals / Savings**, not naive "unspent income" assumptions.
+- **Global multi-currency (160+ ISO 4217 currencies):** supports your local currency with an offline-cached exchange rate converter.
+- **Bilingual (English & Spanish) and extensible:** auto-detects your system language on first run, toggles live in one click, and keeps canonical database keys language-independent so PC in English and Android in Spanish sync seamlessly.
+
+---
+
+## Architecture & Project Structure
 
 ```text
 PersonalBank/
-├── desktop-java/            # App nativa Windows/Escritorio (Java 21 LTS + Swing + SQLite + LAN HTTP/UDP)
-│   ├── src/main/java/       # Núcleo financiero, SQLite WAL, Sync LAN y UI Apple Soft-White
-│   ├── src/test/java/       # 13 pruebas automatizadas deterministas
+├── desktop-java/            # Native Windows/Desktop app (Java 21 LTS + Swing + SQLite + LAN HTTP/UDP)
+│   ├── src/main/java/       # Financial core, SQLite WAL, LAN sync, i18n engine & Apple Soft-White UI
+│   ├── src/main/resources/  # Bilingual i18n bundles (messages_es.properties, messages_en.properties)
+│   ├── src/test/java/       # 14 deterministic automated acceptance tests
 │   ├── lib/                 # SQLite JDBC + SLF4J
-│   ├── build.bat            # Compila y ejecuta todas las pruebas
-│   ├── run-desktop.bat      # Ejecuta la app de escritorio en desarrollo
-│   └── package-exe.bat      # Empaqueta PersonalBank.exe nativo (sin terminal) vía jpackage
-├── mobile-flutter/          # App nativa Android (Flutter + Dart + SQLite sqflite)
-│   ├── lib/                 # Modelos, SQLite multi-perfil, servicios offline-first y UI estilo iOS
-│   └── test/                # Pruebas de arranque, navegación y cambio de perfiles
-├── assets/branding/         # Íconos vectoriales y multi-resolución (Windows, Android, iOS)
-├── Abrir-PersonalBank.bat   # Acceso directo local para abrir release/PersonalBank/PersonalBank.exe
-├── CHANGELOG.md             # Historial de versiones
-├── LICENSE                  # Licencia MIT
-└── README.md
+│   ├── build.bat            # Compiles and runs all 14 Java tests
+│   ├── run-desktop.bat      # Runs the desktop app in development mode
+│   └── package-exe.bat      # Packages native PersonalBank.exe (no console window) via jpackage
+├── mobile-flutter/          # Native Android app (Flutter + Dart + SQLite sqflite)
+│   ├── lib/                 # Models, multi-profile SQLite, offline-first services, i18n & iOS-style UI
+│   └── test/                # Boot, navigation, multi-profile & live ES/EN switching widget tests
+├── assets/branding/         # Vector & multi-resolution app icons (Windows, Android, iOS)
+├── Abrir-PersonalBank.bat   # Local shortcut to launch release/PersonalBank/PersonalBank.exe
+├── CHANGELOG.md             # Version history
+├── LICENSE                  # MIT License
+├── README.md                # Documentation (English)
+└── README.es.md             # Documentation (Español)
 ```
 
 ---
 
-## Descarga rápida (Release Oficial v1.7.0)
+## Quick Download (Official Release v1.8.0)
 
-Si solo quieres usar **PersonalBank** sin compilar código, descarga los archivos de la pestaña [**Releases**](https://github.com/SrMochi02/PersonalBank/releases):
+Want to use **PersonalBank** right away without compiling? Grab the pre-built installers from the [**Releases**](https://github.com/SrMochi02/PersonalBank/releases) tab:
 
-- **Windows (PC):** descarga `PersonalBank-v1.7.0-Windows-x64.zip`, descomprímelo y abre `PersonalBank.exe` *(no requiere instalar Java ni abre ventanas de consola)*.
-- **Android:** descarga e instala `PersonalBank-v1.7.0-Android.apk`.
+- **Windows (PC):** download `PersonalBank-v1.8.0-Windows-x64.zip`, extract it, and run `PersonalBank.exe` *(no Java installation required and no console window)*.
+- **Android:** download and install `PersonalBank-v1.8.0-Android.apk`.
 
 ---
 
-## Compilar desde código fuente
+## Build from Source
 
-### 1. App de Escritorio PC (`desktop-java/`)
-Requisitos: **JDK 21 LTS**.
+### 1. Desktop PC App (`desktop-java/`)
+Requirements: **JDK 21 LTS**.
 
 ```powershell
-# Compilar y ejecutar las 13 pruebas automatizadas
+# Compile and run all 14 automated tests
 .\desktop-java\build.bat
 
-# Ejecutar en modo desarrollo
+# Run in development mode
 .\desktop-java\run-desktop.bat
 
-# Generar ejecutable nativo Windows (sin consola): release\PersonalBank\PersonalBank.exe
+# Build native Windows executable (no console): release\PersonalBank\PersonalBank.exe
 .\desktop-java\package-exe.bat
 ```
 
-### 2. App Móvil Android (`mobile-flutter/`)
-Requisitos: **Flutter SDK** + **Android SDK**.
+### 2. Android Mobile App (`mobile-flutter/`)
+Requirements: **Flutter SDK** + **Android SDK**.
 
 ```powershell
 cd mobile-flutter
@@ -98,21 +106,22 @@ flutter build apk --release
 
 ---
 
-## Sincronización LAN (PC ↔ Android)
+## Home Wi-Fi Sync (PC ↔ Android)
 
-1. Abre **PersonalBank** en tu PC (inicia automáticamente el servidor LAN y el descubrimiento UDP `8788`).
-2. En **PersonalBank Android** conectado al mismo Wi-Fi, abre **Sync y Perfil** → **Descubrir PC en mi Wi-Fi** → ingresa el **PIN de 6 dígitos** que aparece en tu PC → **Sincronizar Ahora**.
-
----
-
-## Próximas actualizaciones (Roadmap)
-
-- Exportación de reportes mensuales a PDF / Excel.
-- Plantillas de gastos fijos recurrentes (alquiler, servicios, transporte).
-- Mejoras continuas en el motor determinista de recomendaciones de ahorro y UX móvil/escritorio.
+1. Open **PersonalBank** on your PC (automatically starts the embedded LAN server and UDP `8788` discovery).
+2. In **PersonalBank Android** on the same Wi-Fi network, go to **Sync & Profile** → **Discover PC on my Wi-Fi** → enter the **6-digit PIN** shown on your PC → **Sync Now**.
 
 ---
 
-## Licencia
+## Roadmap
 
-Distribuido bajo la licencia **MIT** — consulta [LICENSE](LICENSE). Uso libre, gratuito y sin fines de lucro.
+- Monthly report export to PDF / Excel.
+- Recurring fixed expense templates (rent, utilities, transit).
+- Additional languages (Portuguese, French, etc.) built on top of the v1.8.0 i18n architecture.
+- Ongoing refinements to the deterministic savings-cut engine and desktop/mobile UX.
+
+---
+
+## License
+
+Distributed under the **MIT License** — see [LICENSE](LICENSE). Free, open-source, and non-profit.

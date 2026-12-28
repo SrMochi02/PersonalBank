@@ -1,5 +1,6 @@
 package com.bovedalocal.ui;
 
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Models.ConflictRecord;
 import com.bovedalocal.model.Money;
 import com.bovedalocal.net.JsonCodec;
@@ -17,7 +18,7 @@ import java.util.Map;
  */
 public final class ConflictDetailDialog extends JDialog {
     public ConflictDetailDialog(Frame owner, AppContext ctx, ConflictRecord cf) {
-        super(owner, "Revisar Diferencia entre tu PC y tu Celular", true);
+        super(owner, I18n.t("cf.dlg_title"), true);
         var icons = BankingTheme.loadAppIcons();
         if (!icons.isEmpty()) setIconImages(icons);
 
@@ -27,15 +28,13 @@ public final class ConflictDetailDialog extends JDialog {
 
         String kind = humanTableName(cf.tableName());
         String summary = summarizeConflictItem(cf);
-        String keptLabel = "local".equals(cf.winner())
-                ? "Actualmente está guardada la versión de tu PC."
-                : "Actualmente está guardada la versión de tu Celular.";
+        String keptLabel = "local".equals(cf.winner()) ? I18n.t("cf.kept_pc") : I18n.t("cf.kept_phone");
 
         JPanel head = new JPanel(new GridLayout(3, 1, 0, 4));
         head.setOpaque(false);
-        head.add(BankingTheme.kicker("DIFERENCIA DETECTADA AL SINCRONIZAR · " + kind.toUpperCase()));
+        head.add(BankingTheme.kicker(I18n.tf("cf.kicker", kind.toUpperCase())));
         head.add(BankingTheme.sectionTitle(summary));
-        head.add(BankingTheme.mutedLabel("Editaste el mismo dato en ambos dispositivos antes de sincronizar. " + keptLabel + " Elige cuál quieres dejar:"));
+        head.add(BankingTheme.mutedLabel(I18n.tf("cf.sub", keptLabel)));
         root.add(head, BorderLayout.NORTH);
 
         Map<String, Object> pcMap = safeParse(cf.localPayloadJson());
@@ -43,25 +42,25 @@ public final class ConflictDetailDialog extends JDialog {
 
         JPanel compareGrid = new JPanel(new GridLayout(1, 2, 16, 0));
         compareGrid.setOpaque(false);
-        compareGrid.add(versionCard("Versión en tu PC", "local".equals(cf.winner()), BankingTheme.ACCENT, cf.tableName(), pcMap));
-        compareGrid.add(versionCard("Versión en tu Celular", "remote".equals(cf.winner()), BankingTheme.EMERALD, cf.tableName(), mobileMap));
+        compareGrid.add(versionCard(I18n.t("cf.ver_pc"), "local".equals(cf.winner()), BankingTheme.ACCENT, cf.tableName(), pcMap));
+        compareGrid.add(versionCard(I18n.t("cf.ver_phone"), "remote".equals(cf.winner()), BankingTheme.EMERALD, cf.tableName(), mobileMap));
         root.add(compareGrid, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         footer.setOpaque(false);
-        JButton btnOk = BankingTheme.secondaryButton("Dejar como está");
+        JButton btnOk = BankingTheme.secondaryButton(I18n.t("cf.btn_keep"));
         btnOk.addActionListener(e -> {
             ctx.sync.resolveConflict(cf.id(), "winner");
             ctx.notifyDataChanged();
             dispose();
         });
-        JButton btnUsePc = BankingTheme.primaryButton("Usar versión de mi PC");
+        JButton btnUsePc = BankingTheme.primaryButton(I18n.t("cf.btn_pc"));
         btnUsePc.addActionListener(e -> {
             ctx.sync.resolveConflict(cf.id(), "local");
             ctx.notifyDataChanged();
             dispose();
         });
-        JButton btnUsePhone = BankingTheme.emeraldButton("Usar versión de mi Celular");
+        JButton btnUsePhone = BankingTheme.emeraldButton(I18n.t("cf.btn_phone"));
         btnUsePhone.addActionListener(e -> {
             ctx.sync.resolveConflict(cf.id(), "remote");
             ctx.notifyDataChanged();
@@ -159,7 +158,7 @@ public final class ConflictDetailDialog extends JDialog {
     }
 
     public static String humanWinner(ConflictRecord cf) {
-        return "local".equals(cf.winner()) ? "Guardada versión de PC" : "Guardada versión de Celular";
+        return "local".equals(cf.winner()) ? I18n.t("cf.win_pc") : I18n.t("cf.win_phone");
     }
 
     private static List<String[]> humanRows(String table, Map<String, Object> d) {

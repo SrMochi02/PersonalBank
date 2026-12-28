@@ -1,5 +1,6 @@
 package com.bovedalocal.ui;
 
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Ids;
 import com.bovedalocal.model.Money;
 import com.bovedalocal.service.CurrencyService.CurrencyOption;
@@ -10,13 +11,21 @@ import java.awt.*;
 import java.util.List;
 
 /**
- * Asistente de primera entrada estilo Apple (dimensionado +10%, selector de todas las monedas ISO 4217).
+ * Asistente de primera entrada estilo Apple (ES/EN, selector de idioma y 160+ monedas ISO 4217).
  */
 public final class OnboardingDialog extends JDialog {
     private boolean saved = false;
 
+    private record LangOpt(String code, String label) {
+        @Override public String toString() { return label; }
+    }
+
+    private record CycleOpt(String code, String label) {
+        @Override public String toString() { return label; }
+    }
+
     public OnboardingDialog(Frame owner, AppContext ctx) {
-        super(owner, "Configurar PersonalBank", true);
+        super(owner, I18n.t("onb.title"), true);
         var icons = BankingTheme.loadAppIcons();
         if (!icons.isEmpty()) setIconImages(icons);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -27,22 +36,41 @@ public final class OnboardingDialog extends JDialog {
 
         JPanel header = new JPanel(new GridLayout(2, 1, 0, 4));
         header.setOpaque(false);
-        JLabel title = new JLabel("Bienvenido a PersonalBank");
+        JLabel title = new JLabel(I18n.t("onb.h1"));
         title.setFont(BankingTheme.FONT_TITLE);
         title.setForeground(BankingTheme.TEXT);
-        JLabel sub = BankingTheme.mutedLabel("Elige tu moneda base (160+ monedas), tu ciclo de pago y tus cuentas separadas.");
+        JLabel sub = BankingTheme.mutedLabel(I18n.t("onb.sub"));
         header.add(title);
         header.add(sub);
         root.add(header, BorderLayout.NORTH);
 
         JPanel formCard = BankingTheme.card(new GridBagLayout());
 
+        LangOpt[] langs = {new LangOpt("es", "Español"), new LangOpt("en", "English")};
+        JComboBox<LangOpt> cbLang = new JComboBox<>(langs);
+        BankingTheme.styleCombo(cbLang);
+        cbLang.setSelectedIndex(I18n.isEnglish() ? 1 : 0);
+        cbLang.addActionListener(e -> {
+            LangOpt sel = (LangOpt) cbLang.getSelectedItem();
+            if (sel != null && !sel.code().equals(I18n.getLang())) {
+                I18n.setLang(sel.code());
+                dispose();
+                SwingUtilities.invokeLater(() -> new OnboardingDialog(owner, ctx).setVisible(true));
+            }
+        });
+
         JTextField tfName = BankingTheme.textField(18);
         List<CurrencyOption> allCurrencies = ctx.currencies.listAllWorldCurrencies();
         JComboBox<CurrencyOption> cbCurrency = new JComboBox<>(allCurrencies.toArray(new CurrencyOption[0]));
         BankingTheme.styleCombo(cbCurrency);
 
-        JComboBox<String> cbCycle = BankingTheme.comboBox(new String[]{"quincenal", "catorcenal", "mensual"});
+        CycleOpt[] cycles = {
+                new CycleOpt("quincenal", I18n.t("cycle.semimonthly")),
+                new CycleOpt("catorcenal", I18n.t("cycle.biweekly")),
+                new CycleOpt("mensual", I18n.t("cycle.monthly"))
+        };
+        JComboBox<CycleOpt> cbCycle = new JComboBox<>(cycles);
+        BankingTheme.styleCombo(cbCycle);
         JTextField tfCutoff = BankingTheme.textField(8);
         tfCutoff.setText("15");
         JTextField tfAnchor = BankingTheme.textField(14);
@@ -62,17 +90,18 @@ public final class OnboardingDialog extends JDialog {
         tfSavings.setText("0.00");
 
         int r = 0;
-        BankingTheme.addFormRow(formCard, r++, "Tu nombre", tfName);
-        BankingTheme.addFormRow(formCard, r++, "Moneda base (ISO 4217)", cbCurrency);
-        BankingTheme.addFormRow(formCard, r++, "Ciclo de pago", cbCycle);
-        BankingTheme.addFormRow(formCard, r++, "Día de corte (1–28)", tfCutoff);
-        BankingTheme.addFormRow(formCard, r++, "Fecha ancla (catorcenal)", tfAnchor);
-        BankingTheme.addFormRow(formCard, r++, "Salario base por ciclo", tfSalary);
-        BankingTheme.addFormRow(formCard, r++, "Efectivo inicial", tfCash);
-        BankingTheme.addFormRow(formCard, r++, "Débito inicial", tfDebit);
-        BankingTheme.addFormRow(formCard, r++, "Límite tarjeta crédito", tfCreditLimit);
-        BankingTheme.addFormRow(formCard, r++, "Deuda actual crédito", tfCreditDebt);
-        BankingTheme.addFormRow(formCard, r, "Ahorros actuales", tfSavings);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.lang"), cbLang);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.name"), tfName);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.currency"), cbCurrency);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.cycle"), cbCycle);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.cutoff"), tfCutoff);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.anchor"), tfAnchor);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.salary"), tfSalary);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.cash"), tfCash);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.debit"), tfDebit);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.credit_lim"), tfCreditLimit);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.credit_debt"), tfCreditDebt);
+        BankingTheme.addFormRow(formCard, r, I18n.t("onb.savings"), tfSavings);
 
         JScrollPane scroll = new JScrollPane(formCard);
         scroll.setBorder(null);
@@ -82,15 +111,16 @@ public final class OnboardingDialog extends JDialog {
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         footer.setOpaque(false);
-        JButton btnStart = BankingTheme.primaryButton("Comenzar");
+        JButton btnStart = BankingTheme.primaryButton(I18n.t("onb.start"));
         btnStart.addActionListener(e -> {
             try {
                 CurrencyOption selCurr = (CurrencyOption) cbCurrency.getSelectedItem();
+                CycleOpt selCycle = (CycleOpt) cbCycle.getSelectedItem();
                 String code = selCurr != null ? selCurr.code() : "USD";
                 ctx.ledger.saveOnboarding(
                         tfName.getText(),
                         code,
-                        (String) cbCycle.getSelectedItem(),
+                        selCycle != null ? selCycle.code() : "quincenal",
                         Integer.parseInt(tfCutoff.getText().trim()),
                         tfAnchor.getText().trim(),
                         Money.parseUsdToCents(tfSalary.getText()),
@@ -104,14 +134,14 @@ public final class OnboardingDialog extends JDialog {
                 ctx.notifyDataChanged();
                 dispose();
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Revisa los datos", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("onb.check_data"), JOptionPane.ERROR_MESSAGE);
             }
         });
         footer.add(btnStart);
         root.add(footer, BorderLayout.SOUTH);
 
         setContentPane(root);
-        BankingTheme.sizeDialogComfortably(this, owner, 620, 680);
+        BankingTheme.sizeDialogComfortably(this, owner, 630, 710);
     }
 
     public boolean isSaved() {

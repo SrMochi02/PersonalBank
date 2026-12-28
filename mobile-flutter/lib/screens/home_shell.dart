@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import '../core/models.dart';
 import '../services/boveda_services.dart';
 
@@ -60,6 +61,7 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _reload() async {
     try {
+      await S.init();
       await widget.repo.init();
       final prof = await widget.repo.getProfile();
       if (prof != null) {
@@ -216,7 +218,14 @@ class _HomeShellState extends State<HomeShell> {
       _buildSync(),
     ];
 
-    final titles = ['Resumen', 'Metas', 'Libro Mayor', 'Análisis', 'Canasta', 'Sync y Perfil'];
+    final titles = [
+      S.t('tab.dashboard'),
+      S.t('tab.goals'),
+      S.t('tab.ledger_full'),
+      S.t('tab.analytics'),
+      S.t('tab.products'),
+      S.t('tab.sync'),
+    ];
     final activeSlot = widget.repo.activeProfileSlot;
     final displayProfileName = _userName.isNotEmpty ? _userName : activeSlot.label;
     final initial = displayProfileName.trim().isNotEmpty ? displayProfileName.trim().substring(0, 1).toUpperCase() : 'P';
@@ -243,7 +252,7 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   if (displayProfileName.isNotEmpty && _tab == 0)
                     Text(
-                      'Hola, $displayProfileName · ${Money.activeCode}',
+                      S.tf('app.hello', [displayProfileName, Money.activeCode]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: _Ios.muted, fontWeight: FontWeight.w500),
@@ -335,12 +344,12 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _buildIosTabBar() {
-    const items = [
-      (CupertinoIcons.square_grid_2x2, CupertinoIcons.square_grid_2x2_fill, 'Resumen'),
-      (CupertinoIcons.flag, CupertinoIcons.flag_fill, 'Metas'),
-      (CupertinoIcons.doc_text, CupertinoIcons.doc_text_fill, 'Libro'),
-      (CupertinoIcons.chart_bar_alt_fill, CupertinoIcons.chart_bar_alt_fill, 'Análisis'),
-      (CupertinoIcons.bag, CupertinoIcons.bag_fill, 'Canasta'),
+    final items = [
+      (CupertinoIcons.square_grid_2x2, CupertinoIcons.square_grid_2x2_fill, S.t('tab.dashboard')),
+      (CupertinoIcons.flag, CupertinoIcons.flag_fill, S.t('tab.goals')),
+      (CupertinoIcons.doc_text, CupertinoIcons.doc_text_fill, S.t('tab.ledger')),
+      (CupertinoIcons.chart_bar_alt_fill, CupertinoIcons.chart_bar_alt_fill, S.t('tab.analytics')),
+      (CupertinoIcons.bag, CupertinoIcons.bag_fill, S.t('tab.products')),
     ];
     return Container(
       decoration: const BoxDecoration(
@@ -395,11 +404,11 @@ class _HomeShellState extends State<HomeShell> {
     final cy = _analytics['cycle'] as PayCycle;
     final ctype = cy.cycleType.toLowerCase();
     final availLabel = ctype == 'mensual'
-        ? 'DISPONIBLE DEL MES'
-        : (ctype == 'quincenal' ? 'DISPONIBLE DE LA QUINCENA' : 'DISPONIBLE DE LA CATORCENA');
+        ? S.t('dash.avail.monthly')
+        : (ctype == 'quincenal' ? S.t('dash.avail.semi') : S.t('dash.avail.biweekly'));
     final incomeLabel = ctype == 'mensual'
-        ? 'Ingresos mensuales'
-        : (ctype == 'quincenal' ? 'Ingresos quincenales' : 'Ingresos catorcenales');
+        ? S.t('dash.income.monthly')
+        : (ctype == 'quincenal' ? S.t('dash.income.semi') : S.t('dash.income.biweekly'));
     final income = (_analytics['cycle_income_cents'] as int?) ?? 0;
     final spent = (_analytics['cycle_expenses_cents'] as int?) ?? 0;
     final avail = (_analytics['cycle_available_cents'] as int?) ?? 0;
@@ -456,9 +465,9 @@ class _HomeShellState extends State<HomeShell> {
                 children: [
                   Expanded(child: _miniStat(incomeLabel, Money.formatUsd(income), _Ios.green)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
-                  Expanded(child: _miniStat('Gastado', Money.formatUsd(spent), _Ios.ink)),
+                  Expanded(child: _miniStat(S.t('dash.spent'), Money.formatUsd(spent), _Ios.ink)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
-                  Expanded(child: _miniStat('Hormiga', Money.formatUsd(ant), _Ios.amber)),
+                  Expanded(child: _miniStat(S.t('dash.ant'), Money.formatUsd(ant), _Ios.amber)),
                 ],
               ),
             ],
@@ -474,7 +483,7 @@ class _HomeShellState extends State<HomeShell> {
                 icon: CupertinoIcons.minus_circle_fill,
                 color: _Ios.blue,
                 bg: _Ios.blueSoft,
-                label: 'Gasto',
+                label: S.t('dash.act.expense'),
                 onTap: _showQuickExpenseSheet,
               ),
             ),
@@ -484,7 +493,7 @@ class _HomeShellState extends State<HomeShell> {
                 icon: CupertinoIcons.arrow_right_arrow_left,
                 color: _Ios.indigo,
                 bg: _Ios.indigoSoft,
-                label: 'Retirar / Mover',
+                label: S.t('dash.act.transfer'),
                 onTap: _showTransferSheet,
               ),
             ),
@@ -494,7 +503,7 @@ class _HomeShellState extends State<HomeShell> {
                 icon: CupertinoIcons.sparkles,
                 color: _Ios.green,
                 bg: _Ios.greenSoft,
-                label: '+ Bono',
+                label: S.t('dash.act.bonus'),
                 onTap: _showBonusSheet,
               ),
             ),
@@ -502,7 +511,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
         const SizedBox(height: 20),
 
-        _sectionHeader('TUS CUENTAS'),
+        _sectionHeader(S.t('dash.your_accounts')),
         const SizedBox(height: 8),
         GridView.count(
           crossAxisCount: 2,
@@ -513,26 +522,26 @@ class _HomeShellState extends State<HomeShell> {
           mainAxisSpacing: 10,
           children: [
             _accountTile(
-              title: 'Efectivo',
+              title: S.t('acc.cash'),
               amount: Money.formatUsd(_balances['cash_cents'] ?? 0),
-              sub: 'Billetera líquida',
+              sub: S.t('dash.cash_sub'),
               icon: CupertinoIcons.money_dollar_circle_fill,
               iconColor: _Ios.green,
               iconBg: _Ios.greenSoft,
             ),
             _accountTile(
-              title: 'Débito',
+              title: S.t('acc.debit'),
               amount: Money.formatUsd(_balances['debit_cents'] ?? 0),
-              sub: 'Banco líquido',
+              sub: S.t('dash.debit_sub'),
               icon: CupertinoIcons.creditcard_fill,
               iconColor: _Ios.blue,
               iconBg: _Ios.blueSoft,
             ),
             _accountTile(
-              title: 'Crédito',
+              title: S.t('acc.credit'),
               amount: Money.formatUsd(_balances['credit_debt_cents'] ?? 0),
               amountColor: _Ios.red,
-              sub: 'Disp. ${Money.formatUsd(_balances['credit_available_cents'] ?? 0)}',
+              sub: S.tf('dash.credit_sub', [Money.formatUsd(_balances['credit_available_cents'] ?? 0)]),
               icon: CupertinoIcons.creditcard,
               iconColor: _Ios.red,
               iconBg: _Ios.redSoft,
@@ -540,9 +549,9 @@ class _HomeShellState extends State<HomeShell> {
             GestureDetector(
               onTap: () => setState(() => _tab = 1),
               child: _accountTile(
-                title: 'Metas',
+                title: S.t('tab.goals'),
                 amount: Money.formatUsd(((_balances['savings_cents'] as int?) ?? 0) + ((_vault['total_saved_cents'] as int?) ?? 0)),
-                sub: 'Ahorrado: ${Money.formatUsd((_vault['total_saved_cents'] as int?) ?? 0)}',
+                sub: S.tf('dash.goals_sub', [Money.formatUsd((_vault['total_saved_cents'] as int?) ?? 0)]),
                 icon: CupertinoIcons.flag_fill,
                 iconColor: _Ios.indigo,
                 iconBg: _Ios.indigoSoft,
@@ -555,10 +564,10 @@ class _HomeShellState extends State<HomeShell> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _sectionHeader('MOVIMIENTOS RECIENTES'),
+            _sectionHeader(S.t('dash.recent')),
             GestureDetector(
               onTap: () => setState(() => _tab = 2),
-              child: const Text('Ver todos', style: TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
+              child: Text(S.t('dash.see_all'), style: const TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -566,11 +575,11 @@ class _HomeShellState extends State<HomeShell> {
         _iosCard(
           padding: EdgeInsets.zero,
           child: recent.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(24),
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
                   child: Center(
-                    child: Text('Aún no hay movimientos. Toca "Gasto" arriba para registrar el primero.',
-                        textAlign: TextAlign.center, style: TextStyle(color: _Ios.muted, fontSize: 13)),
+                    child: Text(S.t('dash.no_txs'),
+                        textAlign: TextAlign.center, style: const TextStyle(color: _Ios.muted, fontSize: 13)),
                   ),
                 )
               : Column(
@@ -606,8 +615,8 @@ class _HomeShellState extends State<HomeShell> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('TOTAL REAL GUARDADO EN TUS METAS',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
+              Text(S.t('goals.hero_kicker'),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
               const SizedBox(height: 8),
               Text(
                 Money.formatUsd(totalSaved),
@@ -620,7 +629,7 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
               Text(
-                'Ahorrado este mes: ${Money.formatUsd(savedMonth)} · Totalmente aparte de tu Efectivo y Débito',
+                S.tf('goals.hero_sub', [Money.formatUsd(savedMonth)]),
                 style: const TextStyle(color: _Ios.muted, fontSize: 12),
               ),
               const SizedBox(height: 14),
@@ -640,7 +649,7 @@ class _HomeShellState extends State<HomeShell> {
                     child: FilledButton.icon(
                       onPressed: () => _showPotSheet(),
                       icon: const Icon(CupertinoIcons.add, size: 18),
-                      label: const Text('Nueva Cuenta'),
+                      label: Text(S.t('goals.new_acc')),
                     ),
                   ),
                   if (pots.isNotEmpty) ...[
@@ -649,7 +658,7 @@ class _HomeShellState extends State<HomeShell> {
                       child: OutlinedButton.icon(
                         onPressed: () => _showVaultMoveSheet('deposit'),
                         icon: const Icon(CupertinoIcons.arrow_down_to_line, size: 17),
-                        label: const Text('Meter Ahorro'),
+                        label: Text(S.t('goals.add_savings')),
                       ),
                     ),
                   ],
@@ -660,21 +669,21 @@ class _HomeShellState extends State<HomeShell> {
         ),
         const SizedBox(height: 20),
 
-        _sectionHeader('MIS CUENTAS DE AHORRO Y METAS'),
+        _sectionHeader(S.t('goals.section_accs')),
         const SizedBox(height: 8),
         if (pots.isEmpty)
           _iosCard(
             padding: const EdgeInsets.all(22),
             child: Column(
-              children: const [
-                Icon(CupertinoIcons.shield_lefthalf_fill, size: 36, color: _Ios.green),
-                SizedBox(height: 10),
-                Text('Registra tus ahorros aparte', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                SizedBox(height: 4),
+              children: [
+                const Icon(CupertinoIcons.shield_lefthalf_fill, size: 36, color: _Ios.green),
+                const SizedBox(height: 10),
+                Text(S.t('goals.empty_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                const SizedBox(height: 4),
                 Text(
-                  'Por ejemplo: "Otra cuenta mía" con \$20.00 ya guardados. Así ves tu crecimiento real sin mezclarlo con tus gastos diarios.',
+                  S.t('goals.empty_sub'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: _Ios.muted, fontSize: 12.5),
+                  style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
                 ),
               ],
             ),
@@ -705,7 +714,7 @@ class _HomeShellState extends State<HomeShell> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(p['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-                              Text(loc.isEmpty ? 'Cuenta de ahorro aparte' : loc, style: const TextStyle(color: _Ios.muted, fontSize: 12)),
+                              Text(loc.isEmpty ? S.t('goals.separate_acc') : loc, style: const TextStyle(color: _Ios.muted, fontSize: 12)),
                             ],
                           ),
                         ),
@@ -723,12 +732,12 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${potGoals.isNotEmpty ? "Metas totales" : "Meta"}: ${Money.formatUsd(target)} · Este mes: +${Money.formatUsd(mDep)}',
+                        '${potGoals.isNotEmpty ? S.t('goals.total_goals') : S.t('goals.meta_single')}: ${Money.formatUsd(target)} · ${S.tf('goals.this_month', [Money.formatUsd(mDep)])}',
                         style: const TextStyle(fontSize: 11.5, color: _Ios.subtle),
                       ),
                     ] else ...[
                       const SizedBox(height: 6),
-                      Text('Aportado este mes: +${Money.formatUsd(mDep)}', style: const TextStyle(fontSize: 11.5, color: _Ios.subtle)),
+                      Text(S.tf('goals.month_added', [Money.formatUsd(mDep)]), style: const TextStyle(fontSize: 11.5, color: _Ios.subtle)),
                     ],
 
                     // Sub-metas dentro de este mismo chanchito
@@ -747,13 +756,13 @@ class _HomeShellState extends State<HomeShell> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  'METAS EN ESTA CUENTA (${potGoals.length})',
+                                  S.tf('goals.in_account', [potGoals.length]),
                                   style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: _Ios.subtle),
                                 ),
                                 Text(
                                   unassigned >= 0
-                                      ? 'Libre: ${Money.formatUsd(unassigned)}'
-                                      : 'Faltan: ${Money.formatUsd(unassigned.abs())}',
+                                      ? S.tf('goals.free', [Money.formatUsd(unassigned)])
+                                      : S.tf('goals.short', [Money.formatUsd(unassigned.abs())]),
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -815,9 +824,9 @@ class _HomeShellState extends State<HomeShell> {
                                                     color: _Ios.greenSoft,
                                                     borderRadius: BorderRadius.circular(9),
                                                   ),
-                                                  child: const Text(
-                                                    '+ Ahorrar',
-                                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.green),
+                                                  child: Text(
+                                                    S.t('goals.btn_save_small'),
+                                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.green),
                                                   ),
                                                 ),
                                               ),
@@ -855,11 +864,11 @@ class _HomeShellState extends State<HomeShell> {
                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                             children: [
                                               Text(
-                                                'Asignado: ${Money.formatUsd(gAlloc)} / ${Money.formatUsd(gTarget)}',
+                                                S.tf('goals.assigned_of', [Money.formatUsd(gAlloc), Money.formatUsd(gTarget)]),
                                                 style: const TextStyle(fontSize: 11, color: _Ios.muted),
                                               ),
                                               Text(
-                                                gDone ? '¡Alcanzada!' : 'Faltan ${Money.formatUsd(gRem)}',
+                                                gDone ? S.t('goals.reached') : S.tf('goals.remaining', [Money.formatUsd(gRem)]),
                                                 style: TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w600,
@@ -884,29 +893,29 @@ class _HomeShellState extends State<HomeShell> {
                     Row(
                       children: [
                         Expanded(
-                          child: _presetPill('+ Meter', _Ios.greenSoft, _Ios.green, () => _showVaultMoveSheet('deposit', preselectPotId: p['id'] as String)),
+                          child: _presetPill(S.t('goals.pill_deposit'), _Ios.greenSoft, _Ios.green, () => _showVaultMoveSheet('deposit', preselectPotId: p['id'] as String)),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: _presetPill('− Sacar', _Ios.amberSoft, _Ios.amber, () => _showVaultMoveSheet('withdraw', preselectPotId: p['id'] as String)),
+                          child: _presetPill(S.t('goals.pill_withdraw'), _Ios.amberSoft, _Ios.amber, () => _showVaultMoveSheet('withdraw', preselectPotId: p['id'] as String)),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: _presetPill('+ Meta', _Ios.blueSoft, _Ios.blue, () => _showGoalSheet(Map<String, dynamic>.from(p as Map))),
+                          child: _presetPill(S.t('goals.pill_goal'), _Ios.blueSoft, _Ios.blue, () => _showGoalSheet(Map<String, dynamic>.from(p as Map))),
                         ),
                         const SizedBox(width: 4),
                         IconButton(
-                          tooltip: 'Editar cuenta',
+                          tooltip: S.t('goals.edit_acc_tip'),
                           icon: const Icon(CupertinoIcons.pencil, size: 17, color: _Ios.muted),
                           onPressed: () => _showPotSheet(existing: p),
                         ),
                         IconButton(
-                          tooltip: 'Borrar cuenta',
+                          tooltip: S.t('goals.del_acc_tip'),
                           icon: const Icon(CupertinoIcons.trash, size: 17, color: _Ios.red),
                           onPressed: () async {
                             await widget.repo.deleteSavingsPot(p['id'] as String);
                             _reload();
-                            _toast('Cuenta de ahorro eliminada');
+                            _toast(S.t('goals.toast_acc_del'));
                           },
                         ),
                       ],
@@ -919,7 +928,7 @@ class _HomeShellState extends State<HomeShell> {
 
         if (moves.isNotEmpty) ...[
           const SizedBox(height: 14),
-          _sectionHeader('HISTORIAL DE METAS'),
+          _sectionHeader(S.t('goals.history')),
           const SizedBox(height: 8),
           _iosCard(
             padding: EdgeInsets.zero,
@@ -940,7 +949,7 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                       title: Text('${m['pot_name']} · ${m['note']}', maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                      subtitle: Text(gName.isEmpty ? shortOcc : 'Meta: $gName · $shortOcc',
+                      subtitle: Text(gName.isEmpty ? shortOcc : S.tf('goals.meta_prefix', [gName, shortOcc]),
                           style: const TextStyle(color: _Ios.subtle, fontSize: 12)),
                       trailing: Text(
                         '${dep ? "+" : "-"}${Money.formatUsd(((m['amount_cents'] as num?) ?? 0).toInt())}',
@@ -975,28 +984,28 @@ class _HomeShellState extends State<HomeShell> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(existing == null ? 'Nueva Meta en ${pot['name']}' : 'Editar Meta',
+          Text(existing == null ? S.tf('goals.sheet.new_goal', [pot['name']]) : S.t('goals.sheet.edit_goal'),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text(
-            'Cuenta: ${Money.formatUsd(potBal)} · Libre para asignar: ${Money.formatUsd(potFree < 0 ? 0 : potFree)}',
+            S.tf('goals.sheet.acc_free', [Money.formatUsd(potBal), Money.formatUsd(potFree < 0 ? 0 : potFree)]),
             style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
           ),
           const SizedBox(height: 14),
-          TextField(controller: name, autofocus: existing == null, decoration: const InputDecoration(labelText: 'Nombre de la meta', hintText: 'Ej. Emergencias, Teléfono, Viaje…')),
+          TextField(controller: name, autofocus: existing == null, decoration: InputDecoration(labelText: S.t('goals.sheet.goal_name'), hintText: S.t('goals.sheet.goal_hint'))),
           const SizedBox(height: 10),
           TextField(
             controller: target,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Objetivo a juntar (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+            decoration: InputDecoration(labelText: S.tf('goals.sheet.target', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: alloc,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Ya apartado de esta cuenta (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+            decoration: InputDecoration(labelText: S.tf('goals.sheet.alloc', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
           ),
           const SizedBox(height: 10),
-          TextField(controller: note, decoration: const InputDecoration(labelText: 'Nota opcional')),
+          TextField(controller: note, decoration: InputDecoration(labelText: S.t('goals.sheet.note'))),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -1007,9 +1016,9 @@ class _HomeShellState extends State<HomeShell> {
                     await widget.repo.deleteSavingsGoal(existing['id'] as String);
                     if (mounted) Navigator.pop(context);
                     _reload();
-                    _toast('Meta eliminada');
+                    _toast(S.t('goals.toast_goal_del'));
                   },
-                  child: const Text('Borrar'),
+                  child: Text(S.t('goals.sheet.btn_del')),
                 ),
                 const SizedBox(width: 10),
               ],
@@ -1027,9 +1036,9 @@ class _HomeShellState extends State<HomeShell> {
                     );
                     if (mounted) Navigator.pop(context);
                     _reload();
-                    _toast(existing == null ? 'Meta agregada' : 'Meta actualizada');
+                    _toast(existing == null ? S.t('goals.toast_goal_add') : S.t('goals.toast_goal_upd'));
                   },
-                  child: Text(existing == null ? 'Agregar Meta' : 'Guardar Meta'),
+                  child: Text(existing == null ? S.t('goals.sheet.btn_add_goal') : S.t('goals.sheet.btn_save_goal')),
                 ),
               ),
             ],
@@ -1056,25 +1065,25 @@ class _HomeShellState extends State<HomeShell> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(existing == null ? 'Nueva Cuenta de Ahorro' : 'Editar Cuenta de Ahorro',
+          Text(existing == null ? S.t('goals.sheet.new_acc') : S.t('goals.sheet.edit_acc'),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          const Text('Una sola cuenta de ahorro puede tener varias metas adentro (ej. Emergencias, Teléfono, Viaje).',
-              style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+          Text(S.t('goals.sheet.acc_desc'),
+              style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nombre', hintText: 'Ej. Cuenta de ahorros, Otra cuenta…')),
+          TextField(controller: name, decoration: InputDecoration(labelText: S.t('goals.sheet.acc_name'), hintText: S.t('goals.sheet.acc_name_hint'))),
           const SizedBox(height: 10),
-          TextField(controller: loc, decoration: const InputDecoration(labelText: '¿Dónde está guardado?', hintText: 'Ej. Cuenta ahorros banco, efectivo…')),
+          TextField(controller: loc, decoration: InputDecoration(labelText: S.t('goals.sheet.acc_loc'), hintText: S.t('goals.sheet.acc_loc_hint'))),
           const SizedBox(height: 10),
           TextField(
             controller: open,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Lo que ya tienes guardado hoy (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+            decoration: InputDecoration(labelText: S.tf('goals.sheet.acc_open', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: target,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Meta general opcional (si no usarás submetas)', hintText: 'Ej. 100.00'),
+            decoration: InputDecoration(labelText: S.t('goals.sheet.acc_target_opt'), hintText: '100.00'),
           ),
           const SizedBox(height: 16),
           SizedBox(
@@ -1091,9 +1100,9 @@ class _HomeShellState extends State<HomeShell> {
                 );
                 if (mounted) Navigator.pop(context);
                 _reload();
-                _toast(existing == null ? 'Cuenta de ahorro creada' : 'Cuenta actualizada');
+                _toast(existing == null ? S.t('goals.toast_acc_add') : S.t('goals.toast_acc_upd'));
               },
-              child: const Text('Guardar en Metas'),
+              child: Text(S.t('goals.sheet.btn_save_acc')),
             ),
           ),
         ],
@@ -1112,7 +1121,7 @@ class _HomeShellState extends State<HomeShell> {
     var goalId = preselectGoalId ?? '';
     var srcId = ''; // '' = Otra cuenta / Externo
     final amt = TextEditingController();
-    final note = TextEditingController(text: isDep ? 'Ahorro del mes' : 'Retiro de ahorro');
+    final note = TextEditingController(text: isDep ? S.t('goals.sheet.dep_note_def') : S.t('goals.sheet.wdr_note_def'));
 
     await _showIosSheet(
       StatefulBuilder(
@@ -1125,7 +1134,7 @@ class _HomeShellState extends State<HomeShell> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(isDep ? 'Meter Ahorro a Metas' : 'Sacar Dinero de Metas',
+              Text(isDep ? S.t('goals.sheet.dep_title') : S.t('goals.sheet.wdr_title'),
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
@@ -1135,21 +1144,21 @@ class _HomeShellState extends State<HomeShell> {
                   potId = v ?? potId;
                   goalId = '';
                 }),
-                decoration: const InputDecoration(labelText: 'Cuenta de Ahorro'),
+                decoration: InputDecoration(labelText: S.t('goals.sheet.acc_label')),
               ),
               if (potGoals.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: goalId,
                   items: [
-                    const DropdownMenuItem<String>(value: '', child: Text('Sin meta específica (saldo libre)')),
+                    DropdownMenuItem<String>(value: '', child: Text(S.t('goals.sheet.no_goal'))),
                     ...potGoals.map((g) => DropdownMenuItem<String>(
                           value: g['id'] as String,
                           child: Text('${g['name']} (${Money.formatUsd(((g['allocated_cents'] as num?) ?? 0).toInt())} / ${Money.formatUsd(((g['target_cents'] as num?) ?? 0).toInt())})'),
                         )),
                   ],
                   onChanged: (v) => setS(() => goalId = v ?? ''),
-                  decoration: InputDecoration(labelText: isDep ? '¿A qué meta va este ahorro?' : '¿De qué meta sale?'),
+                  decoration: InputDecoration(labelText: isDep ? S.t('goals.sheet.q_goal_dep') : S.t('goals.sheet.q_goal_wdr')),
                 ),
               ],
               const SizedBox(height: 10),
@@ -1158,23 +1167,23 @@ class _HomeShellState extends State<HomeShell> {
                 autofocus: true,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-                decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+                decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: srcId,
                 items: [
-                  const DropdownMenuItem<String>(value: '', child: Text('Otra cuenta / Externo (no tocar Efectivo/Débito)')),
+                  DropdownMenuItem<String>(value: '', child: Text(S.t('goals.sheet.ext_src'))),
                   ...accs.map((a) => DropdownMenuItem<String>(
                         value: a['id'] as String,
-                        child: Text('${isDep ? "Descontar de" : "Enviar a"} ${a['name']}'),
+                        child: Text(S.tf(isDep ? 'goals.sheet.from_acc' : 'goals.sheet.to_acc', [S.accountNameLabel(a['name'] as String?)])),
                       )),
                 ],
                 onChanged: (v) => setS(() => srcId = v ?? ''),
-                decoration: InputDecoration(labelText: isDep ? '¿De dónde viene?' : '¿A dónde va?'),
+                decoration: InputDecoration(labelText: isDep ? S.t('goals.sheet.q_from') : S.t('goals.sheet.q_to')),
               ),
               const SizedBox(height: 10),
-              TextField(controller: note, decoration: const InputDecoration(labelText: 'Nota')),
+              TextField(controller: note, decoration: InputDecoration(labelText: S.t('goals.sheet.note_lbl'))),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
@@ -1192,9 +1201,9 @@ class _HomeShellState extends State<HomeShell> {
                     );
                     if (ctx.mounted) Navigator.pop(ctx);
                     _reload();
-                    _toast(isDep ? 'Ahorro registrado en Metas' : 'Retiro registrado');
+                    _toast(isDep ? S.t('goals.toast_dep') : S.t('goals.toast_wdr'));
                   },
-                  child: Text(isDep ? 'Guardar Ahorro' : 'Confirmar Retiro'),
+                  child: Text(isDep ? S.t('goals.sheet.btn_dep') : S.t('goals.sheet.btn_wdr')),
                 ),
               ),
             ],
@@ -1216,9 +1225,9 @@ class _HomeShellState extends State<HomeShell> {
                 child: CupertinoSlidingSegmentedControl<int>(
                   groupValue: _ledgerSegment,
                   backgroundColor: const Color(0xFFE5E5EA),
-                  children: const {
-                    0: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Todos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                    1: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Solo Hormiga', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                  children: {
+                    0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('ledger.all'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('ledger.ant_only'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   },
                   onValueChanged: (v) {
                     if (v == null) return;
@@ -1237,10 +1246,10 @@ class _HomeShellState extends State<HomeShell> {
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(CupertinoIcons.doc_text, size: 42, color: _Ios.subtle),
-                      SizedBox(height: 10),
-                      Text('Sin movimientos en esta vista', style: TextStyle(color: _Ios.muted, fontSize: 14)),
+                    children: [
+                      const Icon(CupertinoIcons.doc_text, size: 42, color: _Ios.subtle),
+                      const SizedBox(height: 10),
+                      Text(S.t('ledger.empty'), style: const TextStyle(color: _Ios.muted, fontSize: 14)),
                     ],
                   ),
                 )
@@ -1270,8 +1279,7 @@ class _HomeShellState extends State<HomeShell> {
   // ======================= 3. ANÁLISIS DETERMINISTA (RECORTES Y AHORRO REAL) =======================
   Widget _buildAnalytics() {
     final top3 = (_analytics['top3_over_budget'] as List?) ?? [];
-    final timingAdvice = (_analytics['timing_advice'] as String?) ??
-        'Puedes correr este análisis cuando quieras · Recomendado al cierre de quincena o fin de mes.';
+    final timingAdvice = (_analytics['timing_advice'] as String?) ?? S.t('an.timing_default');
     final diagKey = _analyticsSegment == 0
         ? 'diagnosis_cycle'
         : (_analyticsSegment == 1 ? 'diagnosis_monthly' : 'diagnosis_all');
@@ -1296,10 +1304,10 @@ class _HomeShellState extends State<HomeShell> {
           child: CupertinoSlidingSegmentedControl<int>(
             groupValue: _analyticsSegment,
             backgroundColor: const Color(0xFFE5E5EA),
-            children: const {
-              0: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Ciclo actual', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
-              1: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Este Mes', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
-              2: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Todo', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+            children: {
+              0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('an.seg_cycle'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+              1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('an.seg_month'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+              2: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('an.seg_all'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
             },
             onValueChanged: (v) {
               if (v != null) setState(() => _analyticsSegment = v);
@@ -1315,17 +1323,17 @@ class _HomeShellState extends State<HomeShell> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('AHORRO REAL · SIN IA',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
+                  Text(S.t('an.kicker'),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
                   GestureDetector(
                     onTap: () async {
                       await _reload();
-                      _toast('Análisis actualizado con todos tus gastos');
+                      _toast(S.t('an.toast_done'));
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(color: _Ios.blueSoft, borderRadius: BorderRadius.circular(10)),
-                      child: const Text('Analizar ahora', style: TextStyle(color: _Ios.blue, fontWeight: FontWeight.w700, fontSize: 11.5)),
+                      child: Text(S.t('an.run_now'), style: const TextStyle(color: _Ios.blue, fontWeight: FontWeight.w700, fontSize: 11.5)),
                     ),
                   ),
                 ],
@@ -1343,8 +1351,8 @@ class _HomeShellState extends State<HomeShell> {
               ),
               Text(
                 dRealisticMonthly > 0
-                    ? 'Ahorro real apartado en Metas · Ritmo mensual: ~${Money.formatUsd(dRealisticMonthly)}/mes'
-                    : 'Aún sin aportes a Metas en este periodo (solo cuenta ahorro real)',
+                    ? S.tf('an.real_pace', [Money.formatUsd(dRealisticMonthly)])
+                    : S.t('an.real_none'),
                 style: const TextStyle(color: _Ios.muted, fontSize: 12),
               ),
               if (dExtraPot > 0) ...[
@@ -1358,7 +1366,7 @@ class _HomeShellState extends State<HomeShell> {
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
-                          'Recortando los gastos de abajo puedes ahorrar +${Money.formatUsd(dExtraPot)} extra (subirías a ~${Money.formatUsd(dWithCuts)}/mes).',
+                          S.tf('an.extra_banner', [Money.formatUsd(dExtraPot), Money.formatUsd(dWithCuts)]),
                           style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w600, fontSize: 12),
                         ),
                       ),
@@ -1371,11 +1379,11 @@ class _HomeShellState extends State<HomeShell> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Expanded(child: _miniStat('Ingresos', Money.formatUsd(dIncome), _Ios.green)),
+                  Expanded(child: _miniStat(S.t('an.income'), Money.formatUsd(dIncome), _Ios.green)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
-                  Expanded(child: _miniStat('Gastado', Money.formatUsd(dSpent), _Ios.ink)),
+                  Expanded(child: _miniStat(S.t('dash.spent'), Money.formatUsd(dSpent), _Ios.ink)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
-                  Expanded(child: _miniStat('Hormiga', Money.formatUsd(dAnt), _Ios.amber)),
+                  Expanded(child: _miniStat(S.t('dash.ant'), Money.formatUsd(dAnt), _Ios.amber)),
                 ],
               ),
               const SizedBox(height: 10),
@@ -1385,15 +1393,15 @@ class _HomeShellState extends State<HomeShell> {
         ),
         const SizedBox(height: 18),
 
-        _sectionHeader('EN QUÉ PUEDES DEJAR DE CONSUMIR'),
+        _sectionHeader(S.t('an.cuts_header')),
         const SizedBox(height: 8),
         _iosCard(
           padding: EdgeInsets.zero,
           child: cuts.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Registra tus gastos del periodo para ver recomendaciones concretas de recorte y ahorro.',
-                      style: TextStyle(color: _Ios.muted, fontSize: 13)),
+              ? Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(S.t('an.cuts_empty'),
+                      style: const TextStyle(color: _Ios.muted, fontSize: 13)),
                 )
               : Column(
                   children: List.generate(cuts.length, (i) {
@@ -1402,10 +1410,10 @@ class _HomeShellState extends State<HomeShell> {
                       children: [
                         ListTile(
                           leading: _iconBadge(CupertinoIcons.scissors, _Ios.amber, _Ios.amberSoft),
-                          title: Text('${c['name']} (${c['category']})',
+                          title: Text('${c['name']} (${S.categoryLabel(c['category'] as String?)})',
                               maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                           subtitle: Text(
-                            'Gastaste ${Money.formatUsd(((c['total_cents'] as num?) ?? 0).toInt())} · ${c['reason']}',
+                            S.tf('an.spent_x', [Money.formatUsd(((c['total_cents'] as num?) ?? 0).toInt()), c['reason'] ?? '']),
                             style: const TextStyle(color: _Ios.muted, fontSize: 12),
                           ),
                           trailing: Text(
@@ -1422,7 +1430,7 @@ class _HomeShellState extends State<HomeShell> {
 
         if (cats.isNotEmpty) ...[
           const SizedBox(height: 18),
-          _sectionHeader('EN QUÉ SE FUE TU DINERO'),
+          _sectionHeader(S.t('an.cats_header')),
           const SizedBox(height: 8),
           _iosCard(
             padding: EdgeInsets.zero,
@@ -1433,8 +1441,8 @@ class _HomeShellState extends State<HomeShell> {
                   children: [
                     ListTile(
                       dense: true,
-                      title: Text(c['category'] as String, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                      subtitle: Text('${c['share_pct']}% de tus ingresos', style: const TextStyle(color: _Ios.subtle, fontSize: 12)),
+                      title: Text(S.categoryLabel(c['category'] as String?), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                      subtitle: Text(S.tf('an.share_pct', [c['share_pct'] ?? 0]), style: const TextStyle(color: _Ios.subtle, fontSize: 12)),
                       trailing: Text(
                         Money.formatUsd(((c['spent_cents'] as num?) ?? 0).toInt()),
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: _Ios.ink),
@@ -1452,10 +1460,10 @@ class _HomeShellState extends State<HomeShell> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _sectionHeader('TOP 3 CATEGORÍAS EXCEDIDAS'),
+            _sectionHeader(S.t('an.top3_header')),
             GestureDetector(
               onTap: _showBudgetSheet,
-              child: const Text('+ Presupuesto', style: TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
+              child: Text(S.t('an.add_budget'), style: const TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -1463,15 +1471,15 @@ class _HomeShellState extends State<HomeShell> {
         _iosCard(
           padding: EdgeInsets.zero,
           child: top3.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(22),
+              ? Padding(
+                  padding: const EdgeInsets.all(22),
                   child: Row(
                     children: [
-                      Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.green, size: 22),
-                      SizedBox(width: 12),
+                      const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.green, size: 22),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: Text('Ninguna categoría excede tu presupuesto. Toca "+ Presupuesto" para definir límites.',
-                            style: TextStyle(color: _Ios.muted, fontSize: 13)),
+                        child: Text(S.t('an.top3_ok'),
+                            style: const TextStyle(color: _Ios.muted, fontSize: 13)),
                       ),
                     ],
                   ),
@@ -1483,9 +1491,9 @@ class _HomeShellState extends State<HomeShell> {
                       children: [
                         ListTile(
                           leading: _iconBadge(CupertinoIcons.exclamationmark_triangle_fill, _Ios.red, _Ios.redSoft),
-                          title: Text(e['category'], style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
+                          title: Text(S.categoryLabel(e['category'] as String?), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
                           subtitle: Text(
-                            'Gastado ${Money.formatUsd(e['spent_cents'])} · Límite ${Money.formatUsd(e['limit_cents'])}',
+                            S.tf('an.spent_limit', [Money.formatUsd(e['spent_cents']), Money.formatUsd(e['limit_cents'])]),
                             style: const TextStyle(color: _Ios.muted, fontSize: 12),
                           ),
                           trailing: Text(
@@ -1515,9 +1523,9 @@ class _HomeShellState extends State<HomeShell> {
                 children: [
                   Expanded(
                     child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'Buscar producto o descripción…',
-                        prefixIcon: Icon(CupertinoIcons.search, size: 19, color: _Ios.subtle),
+                      decoration: InputDecoration(
+                        hintText: S.t('prod.search_hint'),
+                        prefixIcon: const Icon(CupertinoIcons.search, size: 19, color: _Ios.subtle),
                         fillColor: _Ios.card,
                       ),
                       onChanged: (v) {
@@ -1536,9 +1544,9 @@ class _HomeShellState extends State<HomeShell> {
                 child: CupertinoSlidingSegmentedControl<int>(
                   groupValue: _prodSegment,
                   backgroundColor: const Color(0xFFE5E5EA),
-                  children: const {
-                    0: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Mis Productos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                    1: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Comparador Canasta', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                  children: {
+                    0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('prod.seg_mine'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('prod.seg_compare'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   },
                   onValueChanged: (v) {
                     if (v != null) setState(() => _prodSegment = v);
@@ -1560,10 +1568,10 @@ class _HomeShellState extends State<HomeShell> {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(CupertinoIcons.bag, size: 42, color: _Ios.subtle),
-            SizedBox(height: 10),
-            Text('Toca + para agregar tus productos y precios', style: TextStyle(color: _Ios.muted, fontSize: 14)),
+          children: [
+            const Icon(CupertinoIcons.bag, size: 42, color: _Ios.subtle),
+            const SizedBox(height: 10),
+            Text(S.t('prod.empty'), style: const TextStyle(color: _Ios.muted, fontSize: 14)),
           ],
         ),
       );
@@ -1601,7 +1609,7 @@ class _HomeShellState extends State<HomeShell> {
                           onPressed: () async {
                             await widget.repo.deleteProduct(p['id'] as String);
                             _reload();
-                            _toast('Producto eliminado');
+                            _toast(S.t('prod.deleted'));
                           },
                         ),
                       ],
@@ -1619,7 +1627,7 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildBasketCompare() {
     if (_comparisons.isEmpty) {
-      return const Center(child: Text('Agrega el mismo producto en 2 cadenas para comparar', style: TextStyle(color: _Ios.muted)));
+      return Center(child: Text(S.t('prod.compare_empty'), style: const TextStyle(color: _Ios.muted)));
     }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
@@ -1643,7 +1651,7 @@ class _HomeShellState extends State<HomeShell> {
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(color: _Ios.greenSoft, borderRadius: BorderRadius.circular(10)),
                     child: Text(
-                      'Ahorro ${Money.formatUsd(g['savings_cents'])}',
+                      S.tf('prod.savings_badge', [Money.formatUsd(g['savings_cents'])]),
                       style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w700, fontSize: 11.5),
                     ),
                   ),
@@ -1705,6 +1713,50 @@ class _HomeShellState extends State<HomeShell> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
+        // Tarjeta Idioma (Español / English en vivo)
+        _iosCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _iconBadge(CupertinoIcons.globe, _Ios.blue, _Ios.blueSoft),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(S.t('sync.lang_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                        Text(S.t('sync.lang_sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: CupertinoSlidingSegmentedControl<String>(
+                  key: const Key('lang_switcher'),
+                  groupValue: S.lang,
+                  backgroundColor: const Color(0xFFE5E5EA),
+                  children: const {
+                    'es': Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Español', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    'en': Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('English', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                  },
+                  onValueChanged: (v) async {
+                    if (v == null) return;
+                    await S.setLang(v);
+                    await _reload();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
         // Tarjeta Perfiles independientes (varias personas en este mismo celular)
         _iosCard(
           padding: const EdgeInsets.all(18),
@@ -1719,9 +1771,12 @@ class _HomeShellState extends State<HomeShell> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Perfiles en este Celular', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                        Text(S.t('sync.profiles_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
                         Text(
-                          '${widget.repo.profileSlots.length} ${widget.repo.profileSlots.length == 1 ? "perfil activo" : "perfiles separados"} · Datos 100% independientes',
+                          S.tf('sync.profiles_sub', [
+                            widget.repo.profileSlots.length,
+                            widget.repo.profileSlots.length == 1 ? S.t('sync.profile_1') : S.t('sync.profile_n'),
+                          ]),
                           style: const TextStyle(color: _Ios.muted, fontSize: 12),
                         ),
                       ],
@@ -1750,7 +1805,7 @@ class _HomeShellState extends State<HomeShell> {
                                 _loading = true;
                               });
                               await _reload();
-                              _toast('Perfil cambiado a ${slot.label}');
+                              _toast(S.tf('sync.profile_switched', [slot.label]));
                             },
                       leading: CircleAvatar(
                         radius: 17,
@@ -1759,7 +1814,7 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                       title: Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       subtitle: Text(
-                        active ? 'Perfil activo ahora' : 'Toca para cambiar a este perfil',
+                        active ? S.t('sync.active_now') : S.t('sync.tap_switch'),
                         style: TextStyle(fontSize: 11.5, color: active ? _Ios.blue : _Ios.muted),
                       ),
                       trailing: active
@@ -1776,13 +1831,13 @@ class _HomeShellState extends State<HomeShell> {
                     child: FilledButton.icon(
                       onPressed: _showCreateProfileSheet,
                       icon: const Icon(CupertinoIcons.person_add_solid, size: 17),
-                      label: const Text('Agregar otro perfil'),
+                      label: Text(S.t('sync.add_profile')),
                     ),
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton(
                     onPressed: _showProfileSwitcherSheet,
-                    child: const Text('Gestionar'),
+                    child: Text(S.t('sync.manage')),
                   ),
                 ],
               ),
@@ -1805,11 +1860,21 @@ class _HomeShellState extends State<HomeShell> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Ciclo y Salario Base', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                        Text(S.t('sync.salary_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
                         Text(
                           curMonthly > 0
-                              ? '${curCycle.toUpperCase()} · Mes: ${Money.formatUsd(curMonthly)}${curCycle == "quincenal" ? " (1.ª Q: ${Money.formatUsd(curQ1 > 0 ? curQ1 : curMonthly ~/ 2)} · 2.ª Q: ${Money.formatUsd(curQ2)})" : ""}'
-                              : 'Ciclo actual: ${curCycle.toUpperCase()}',
+                              ? (curCycle == 'quincenal'
+                                  ? S.tf('sync.salary_summary_semi', [
+                                      S.cycleLabel(curCycle).toUpperCase(),
+                                      Money.formatUsd(curMonthly),
+                                      Money.formatUsd(curQ1 > 0 ? curQ1 : curMonthly ~/ 2),
+                                      Money.formatUsd(curQ2),
+                                    ])
+                                  : S.tf('sync.salary_summary_monthly', [
+                                      S.cycleLabel(curCycle).toUpperCase(),
+                                      Money.formatUsd(curMonthly),
+                                    ]))
+                              : S.tf('sync.salary_summary_cycle', [S.cycleLabel(curCycle).toUpperCase()]),
                           style: const TextStyle(color: _Ios.muted, fontSize: 12),
                         ),
                       ],
@@ -1823,7 +1888,7 @@ class _HomeShellState extends State<HomeShell> {
                 child: OutlinedButton.icon(
                   onPressed: _showSalaryCycleSheet,
                   icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 18),
-                  label: const Text('Configurar Salario Mensual / Quincenas'),
+                  label: Text(S.t('sync.salary_btn')),
                 ),
               ),
             ],
@@ -1843,9 +1908,9 @@ class _HomeShellState extends State<HomeShell> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Sincronización en Wi-Fi de Casa', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                        Text(S.t('sync.lan_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
                         Text(
-                          _pendingSync > 0 ? '$_pendingSync cambios listos para enviar a tu PC' : 'Todo sincronizado con tu PC',
+                          _pendingSync > 0 ? S.tf('sync.lan_pending', [_pendingSync]) : S.t('sync.lan_synced'),
                           style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
                         ),
                       ],
@@ -1862,19 +1927,19 @@ class _HomeShellState extends State<HomeShell> {
                     if (found != null) {
                       urlCtrl.text = found['lan_url'] ?? '';
                       await widget.repo.saveLanConfig(urlCtrl.text, pinCtrl.text);
-                      _toast('PC encontrada: ${found['device_name']}');
+                      _toast(S.tf('sync.found_pc', [found['device_name'] ?? '']));
                     } else {
-                      _toast('No se detectó por UDP. Escribe la URL LAN de tu PC.', error: true);
+                      _toast(S.t('sync.not_found'), error: true);
                     }
                   },
                   icon: const Icon(CupertinoIcons.radiowaves_right, size: 18),
-                  label: const Text('Descubrir PC en mi Wi-Fi'),
+                  label: Text(S.t('sync.discover')),
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(controller: urlCtrl, decoration: const InputDecoration(labelText: 'URL LAN de tu PC', hintText: 'http://192.168.1.X:8787')),
+              TextField(controller: urlCtrl, decoration: InputDecoration(labelText: S.t('sync.url_label'), hintText: 'http://192.168.1.X:8787')),
               const SizedBox(height: 10),
-              TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN de 6 dígitos (ver PC)')),
+              TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: S.t('sync.pin_label'))),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
@@ -1884,18 +1949,18 @@ class _HomeShellState extends State<HomeShell> {
                       await widget.repo.saveLanConfig(urlCtrl.text, pinCtrl.text);
                       final res = await widget.repo.syncWithPcLan();
                       await _reload();
-                      _toast('Sincronizado: ${res['pushed']} enviados, ${res['received']} recibidos');
+                      _toast(S.tf('sync.done', [res['pushed'] ?? 0, res['received'] ?? 0]));
                     } catch (e) {
                       _toast(e.toString(), error: true);
                     }
                   },
                   icon: const Icon(CupertinoIcons.arrow_2_circlepath, size: 18),
-                  label: const Text('Sincronizar Ahora'),
+                  label: Text(S.t('sync.sync_now')),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'Última sincronización: ${widget.repo.lastSyncAt.isEmpty ? "Nunca" : widget.repo.lastSyncAt.replaceAll("T", " ").replaceAll("Z", "")}',
+                S.tf('sync.last_sync', [widget.repo.lastSyncAt.isEmpty ? S.t('sync.never') : widget.repo.lastSyncAt.replaceAll('T', ' ').replaceAll('Z', '')]),
                 style: const TextStyle(color: _Ios.subtle, fontSize: 11.5),
               ),
             ],
@@ -1914,10 +1979,10 @@ class _HomeShellState extends State<HomeShell> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Cambiar de Perfil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              const Text(
-                'Cada persona tiene sus propias cuentas, gastos, metas y sincronización totalmente separadas.',
-                style: TextStyle(color: _Ios.muted, fontSize: 12.5),
+              Text(S.t('sheet.switch_profile'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(
+                S.t('sheet.switch_sub'),
+                style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
               ),
               const SizedBox(height: 14),
               ...slots.map((slot) {
@@ -1940,7 +2005,7 @@ class _HomeShellState extends State<HomeShell> {
                         await widget.repo.switchProfile(slot.id);
                         setState(() => _tab = 0);
                         await _reload();
-                        _toast('Cambiaste al perfil de ${slot.label}');
+                        _toast(S.tf('sync.profile_switched', [slot.label]));
                       },
                       leading: CircleAvatar(
                         radius: 19,
@@ -1949,7 +2014,7 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                       title: Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                       subtitle: Text(
-                        isActive ? 'Activo ahora' : 'Toca para entrar',
+                        isActive ? S.t('sheet.profile_active') : S.t('sheet.profile_tap'),
                         style: TextStyle(fontSize: 12, color: isActive ? _Ios.blue : _Ios.muted),
                       ),
                       trailing: Row(
@@ -1959,22 +2024,20 @@ class _HomeShellState extends State<HomeShell> {
                             const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.blue, size: 22),
                           if (slots.length > 1)
                             IconButton(
-                              tooltip: 'Eliminar perfil',
+                              tooltip: S.t('sheet.profile_del_tip'),
                               icon: const Icon(CupertinoIcons.trash, size: 18, color: _Ios.red),
                               onPressed: () async {
                                 final ok = await showDialog<bool>(
                                   context: ctx,
                                   builder: (dCtx) => AlertDialog(
-                                    title: Text('¿Eliminar perfil "${slot.label}"?'),
-                                    content: const Text(
-                                      'Se borrarán únicamente los datos guardados en este celular para este perfil. Los demás perfiles quedan intactos.',
-                                    ),
+                                    title: Text(S.tf('sheet.profile_del_q', [slot.label])),
+                                    content: Text(S.t('sheet.profile_del_body')),
                                     actions: [
-                                      TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Cancelar')),
+                                      TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(S.t('sheet.cancel'))),
                                       FilledButton(
                                         style: FilledButton.styleFrom(backgroundColor: _Ios.red),
                                         onPressed: () => Navigator.pop(dCtx, true),
-                                        child: const Text('Eliminar'),
+                                        child: Text(S.t('sheet.delete')),
                                       ),
                                     ],
                                   ),
@@ -1987,7 +2050,7 @@ class _HomeShellState extends State<HomeShell> {
                                   _loading = true;
                                 });
                                 await _reload();
-                                _toast('Perfil "${slot.label}" eliminado');
+                                _toast(S.tf('sheet.profile_del_toast', [slot.label]));
                               },
                             ),
                         ],
@@ -2005,7 +2068,7 @@ class _HomeShellState extends State<HomeShell> {
                     _showCreateProfileSheet();
                   },
                   icon: const Icon(CupertinoIcons.person_add_solid, size: 18),
-                  label: const Text('Agregar otro perfil / persona'),
+                  label: Text(S.t('sheet.add_other_profile')),
                 ),
               ),
             ],
@@ -2024,23 +2087,23 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Nuevo Perfil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const Text(
-              'Ideal para llevar las finanzas de otra persona (pareja, familiar o negocio) en el mismo celular sin mezclar datos.',
-              style: TextStyle(color: _Ios.muted, fontSize: 12.5),
+            Text(S.t('sheet.new_profile'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(
+              S.t('sheet.new_profile_sub'),
+              style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: nameCtrl,
               autofocus: true,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Nombre del perfil o persona',
-                hintText: 'Ej. María, Familia, Negocio…',
+              decoration: InputDecoration(
+                labelText: S.t('sheet.profile_name'),
+                hintText: S.t('sheet.profile_name_hint'),
               ),
             ),
             const SizedBox(height: 14),
-            const Text('Color del avatar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            Text(S.t('sheet.avatar_color'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _Ios.muted)),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2073,9 +2136,9 @@ class _HomeShellState extends State<HomeShell> {
                   await widget.repo.createProfileSlot(label, colorHex: selectedColor);
                   setState(() => _tab = 0);
                   await _reload();
-                  _toast('Perfil "$label" creado. Configúralo o sincronízalo.');
+                  _toast(S.tf('sheet.profile_created_toast', [label]));
                 },
-                child: const Text('Crear y entrar a este perfil'),
+                child: Text(S.t('sheet.create_enter')),
               ),
             ),
           ],
@@ -2212,7 +2275,9 @@ class _HomeShellState extends State<HomeShell> {
     final Color fg = isTransfer ? _Ios.indigo : (isAnt ? _Ios.amber : (isExp ? _Ios.red : _Ios.green));
     final Color bg = isTransfer ? _Ios.indigoSoft : (isAnt ? _Ios.amberSoft : (isExp ? _Ios.redSoft : _Ios.greenSoft));
     final sign = isExp ? '-' : (isTransfer ? '⇄ ' : '+');
-    final desc = ((t['description'] as String?) ?? '').isNotEmpty ? t['description'] as String : (t['category'] as String? ?? 'Movimiento');
+    final desc = ((t['description'] as String?) ?? '').isNotEmpty
+        ? t['description'] as String
+        : (t['category'] != null ? S.categoryLabel(t['category'] as String?) : S.t('tx.default_name'));
 
     return ListTile(
       onTap: allowEditDelete ? () => _showEditTxSheet(t) : null,
@@ -2226,12 +2291,12 @@ class _HomeShellState extends State<HomeShell> {
               margin: const EdgeInsets.only(left: 6),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(color: _Ios.amberSoft, borderRadius: BorderRadius.circular(6)),
-              child: const Text('Hormiga', style: TextStyle(color: _Ios.amber, fontSize: 10, fontWeight: FontWeight.w700)),
+              child: Text(S.t('dash.ant'), style: const TextStyle(color: _Ios.amber, fontSize: 10, fontWeight: FontWeight.w700)),
             ),
         ],
       ),
       subtitle: Text(
-        '${t['category'] ?? 'Otros'} · $shortOcc',
+        '${S.categoryLabel(t['category'] as String?)} · $shortOcc',
         style: const TextStyle(color: _Ios.subtle, fontSize: 12),
       ),
       trailing: Row(
@@ -2247,7 +2312,7 @@ class _HomeShellState extends State<HomeShell> {
               onPressed: () async {
                 await widget.repo.deleteTransaction(t['id'] as String);
                 _reload();
-                _toast('Movimiento eliminado');
+                _toast(S.t('sheet.tx_deleted'));
               },
             ),
         ],
@@ -2268,25 +2333,25 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Salario Base y Ciclo', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const Text('Configura tu salario mensual y, si cobras por quincena o catorcena, cuánto te depositan en cada pago.',
-                style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            Text(S.t('salary.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('salary.sub'),
+                style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: cycle,
-              items: const [
-                DropdownMenuItem(value: 'mensual', child: Text('Mensual (sueldo total del mes)')),
-                DropdownMenuItem(value: 'quincenal', child: Text('Quincenal (1-15 y 16-fin)')),
-                DropdownMenuItem(value: 'catorcenal', child: Text('Catorcenal (cada 14 días)')),
+              items: [
+                DropdownMenuItem(value: 'mensual', child: Text(S.t('salary.opt_monthly'))),
+                DropdownMenuItem(value: 'quincenal', child: Text(S.t('salary.opt_semi'))),
+                DropdownMenuItem(value: 'catorcenal', child: Text(S.t('salary.opt_biweekly'))),
               ],
               onChanged: (v) => setS(() => cycle = v ?? 'mensual'),
-              decoration: const InputDecoration(labelText: 'Tipo de ciclo'),
+              decoration: InputDecoration(labelText: S.t('salary.cycle_type')),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: mCtrl,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: 'Salario base mensual (${Money.activeCode})', hintText: 'Ej. 1000.00'),
+              decoration: InputDecoration(labelText: S.tf('salary.monthly_lbl', [Money.activeCode]), hintText: '1000.00'),
             ),
             if (cycle == 'quincenal' || cycle == 'catorcenal') ...[
               const SizedBox(height: 10),
@@ -2295,11 +2360,11 @@ class _HomeShellState extends State<HomeShell> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   labelText: cycle == 'catorcenal'
-                      ? 'Pago por catorcena (${Money.activeCode})'
-                      : '1.ª Quincena opcional (${Money.activeCode})',
+                      ? S.tf('salary.biweekly_lbl', [Money.activeCode])
+                      : S.tf('salary.semi_lbl', [Money.activeCode]),
                   hintText: cycle == 'catorcenal'
-                      ? 'Ej. monto exacto que recibes cada 14 días'
-                      : 'Ej. 400.00 (la 2.ª se calcula sola)',
+                      ? S.t('salary.biweekly_hint')
+                      : S.t('salary.semi_hint'),
                 ),
               ),
             ],
@@ -2315,9 +2380,9 @@ class _HomeShellState extends State<HomeShell> {
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();
-                  _toast('Salario y ciclo actualizados');
+                  _toast(S.t('salary.saved_toast'));
                 },
-                child: const Text('Guardar'),
+                child: Text(S.t('salary.save')),
               ),
             ),
           ],
@@ -2339,40 +2404,43 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Nuevo Gasto', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('sheet.new_expense'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 14),
             TextField(
               controller: amt,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
-              decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+              decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
-            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Producto o concepto', hintText: 'Ej. Café, almuerzo, transporte…')),
+            TextField(controller: desc, decoration: InputDecoration(labelText: S.t('sheet.concept'), hintText: S.t('sheet.concept_hint'))),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: accs.any((a) => a['id'] == accId) ? accId : null,
-              items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
+              items: accs.map((a) => DropdownMenuItem<String>(
+                value: a['id'] as String,
+                child: Text('${S.accountNameLabel(a['name'] as String?)} (${S.accountTypeLabel(a['account_type'] as String?)})'),
+              )).toList(),
               onChanged: (v) => setS(() => accId = v ?? accId),
-              decoration: const InputDecoration(labelText: 'Cuenta'),
+              decoration: InputDecoration(labelText: S.t('sheet.account')),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: cat,
-              items: BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              items: BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(S.categoryLabel(c)))).toList(),
               onChanged: (v) => setS(() => cat = v ?? cat),
-              decoration: const InputDecoration(labelText: 'Categoría'),
+              decoration: InputDecoration(labelText: S.t('sheet.category')),
             ),
             const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(CupertinoIcons.flame_fill, color: _Ios.amber, size: 19),
-                    SizedBox(width: 8),
-                    Text('Marcar como Gasto Hormiga', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Icon(CupertinoIcons.flame_fill, color: _Ios.amber, size: 19),
+                    const SizedBox(width: 8),
+                    Text(S.t('sheet.mark_ant'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
                 ),
                 CupertinoSwitch(
@@ -2399,9 +2467,9 @@ class _HomeShellState extends State<HomeShell> {
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();
-                  _toast('Gasto guardado offline');
+                  _toast(S.t('sheet.saved_offline'));
                 },
-                child: const Text('Guardar Gasto'),
+                child: Text(S.t('sheet.save_expense')),
               ),
             ),
           ],
@@ -2431,52 +2499,58 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Editar Movimiento Completo', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const Text('Corrige categoría, monto, tipo, cuenta, fecha o nota.', style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            Text(S.t('sheet.edit_tx'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('sheet.edit_tx_sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: ['expense', 'income', 'bonus', 'transfer'].contains(txType) ? txType : 'expense',
-              items: const [
-                DropdownMenuItem(value: 'expense', child: Text('Gasto')),
-                DropdownMenuItem(value: 'income', child: Text('Ingreso')),
-                DropdownMenuItem(value: 'bonus', child: Text('Bono / Extra')),
-                DropdownMenuItem(value: 'transfer', child: Text('Transferencia / Retiro')),
+              items: [
+                DropdownMenuItem(value: 'expense', child: Text(S.t('tx.expense'))),
+                DropdownMenuItem(value: 'income', child: Text(S.t('tx.income'))),
+                DropdownMenuItem(value: 'bonus', child: Text(S.t('tx.bonus'))),
+                DropdownMenuItem(value: 'transfer', child: Text(S.t('tx.transfer'))),
               ],
               onChanged: (v) => setS(() => txType = v ?? txType),
-              decoration: const InputDecoration(labelText: 'Tipo de movimiento'),
+              decoration: InputDecoration(labelText: S.t('sheet.tx_type')),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: amt,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-              decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+              decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
-            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Concepto / Descripción')),
+            TextField(controller: desc, decoration: InputDecoration(labelText: S.t('sheet.desc_lbl'))),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: catOptions.contains(cat) ? cat : catOptions.first,
-              items: catOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              items: catOptions.map((c) => DropdownMenuItem(value: c, child: Text(S.categoryLabel(c)))).toList(),
               onChanged: (v) => setS(() => cat = v ?? cat),
-              decoration: const InputDecoration(labelText: 'Categoría'),
+              decoration: InputDecoration(labelText: S.t('sheet.category')),
             ),
             const SizedBox(height: 10),
-            TextField(controller: subcat, decoration: const InputDecoration(labelText: 'Subcategoría (opcional)')),
+            TextField(controller: subcat, decoration: InputDecoration(labelText: S.t('sheet.subcat'))),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: accs.any((a) => a['id'] == accId) ? accId : null,
-              items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
+              items: accs.map((a) => DropdownMenuItem<String>(
+                value: a['id'] as String,
+                child: Text('${S.accountNameLabel(a['name'] as String?)} (${S.accountTypeLabel(a['account_type'] as String?)})'),
+              )).toList(),
               onChanged: (v) => setS(() => accId = v ?? accId),
-              decoration: const InputDecoration(labelText: 'Cuenta Origen'),
+              decoration: InputDecoration(labelText: S.t('sheet.acc_from')),
             ),
             if (txType == 'transfer') ...[
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: accs.any((a) => a['id'] == tgtId) ? tgtId : null,
-                items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
+                items: accs.map((a) => DropdownMenuItem<String>(
+                  value: a['id'] as String,
+                  child: Text('${S.accountNameLabel(a['name'] as String?)} (${S.accountTypeLabel(a['account_type'] as String?)})'),
+                )).toList(),
                 onChanged: (v) => setS(() => tgtId = v ?? tgtId),
-                decoration: const InputDecoration(labelText: 'Cuenta Destino'),
+                decoration: InputDecoration(labelText: S.t('sheet.acc_to')),
               ),
             ],
             const SizedBox(height: 10),
@@ -2496,16 +2570,16 @@ class _HomeShellState extends State<HomeShell> {
                 }
               },
               icon: const Icon(CupertinoIcons.calendar, size: 17),
-              label: Text('Fecha: $dateStr'),
+              label: Text(S.tf('sheet.date_lbl', [dateStr])),
             ),
             const SizedBox(height: 10),
-            TextField(controller: note, decoration: const InputDecoration(labelText: 'Nota opcional')),
+            TextField(controller: note, decoration: InputDecoration(labelText: S.t('goals.sheet.note'))),
             const SizedBox(height: 10),
             if (txType == 'expense')
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Gasto Hormiga', style: TextStyle(fontWeight: FontWeight.w600)),
+                  Text(S.t('sheet.ant_lbl'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   CupertinoSwitch(activeTrackColor: _Ios.amber, value: isAnt, onChanged: (v) => setS(() => isAnt = v)),
                 ],
               ),
@@ -2518,9 +2592,9 @@ class _HomeShellState extends State<HomeShell> {
                     await widget.repo.deleteTransaction(tx['id'] as String);
                     if (ctx.mounted) Navigator.pop(ctx);
                     _reload();
-                    _toast('Movimiento eliminado');
+                    _toast(S.t('sheet.tx_deleted'));
                   },
-                  child: const Text('Borrar'),
+                  child: Text(S.t('goals.sheet.btn_del')),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2529,7 +2603,7 @@ class _HomeShellState extends State<HomeShell> {
                       final c = Money.parseUsdToCents(amt.text);
                       if (c <= 0) return;
                       if (txType == 'transfer' && accId == tgtId) {
-                        _toast('La cuenta destino debe ser distinta a la origen', error: true);
+                        _toast(S.t('sheet.diff_accounts'), error: true);
                         return;
                       }
                       await widget.repo.updateTransaction(
@@ -2547,9 +2621,9 @@ class _HomeShellState extends State<HomeShell> {
                       );
                       if (ctx.mounted) Navigator.pop(ctx);
                       _reload();
-                      _toast('Movimiento actualizado');
+                      _toast(S.t('sheet.tx_updated'));
                     },
-                    child: const Text('Guardar Cambios'),
+                    child: Text(S.t('sheet.save_changes')),
                   ),
                 ),
               ],
@@ -2562,7 +2636,7 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _showTransferSheet() async {
     final amt = TextEditingController();
-    final desc = TextEditingController(text: 'Retiro de efectivo');
+    final desc = TextEditingController(text: S.t('tr.desc_cash'));
     final accs = (_balances['accounts'] as List?) ?? [];
     String findByType(String type, String fb) {
       final hit = accs.where((a) => a['account_type'] == type).toList();
@@ -2577,37 +2651,37 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Retirar o Mover Dinero', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const Text('No cuenta como gasto: mantiene intacto tu saldo líquido.', style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            Text(S.t('tr.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('tr.sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: _presetPill('Sacar Efectivo', _Ios.greenSoft, _Ios.green, () {
+                  child: _presetPill(S.t('tr.preset_cash'), _Ios.greenSoft, _Ios.green, () {
                     setS(() {
                       fromId = findByType('debit', fromId);
                       toId = findByType('cash', toId);
-                      desc.text = 'Retiro de efectivo';
+                      desc.text = S.t('tr.desc_cash');
                     });
                   }),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _presetPill('Pagar Tarjeta', _Ios.amberSoft, _Ios.amber, () {
+                  child: _presetPill(S.t('tr.preset_card'), _Ios.amberSoft, _Ios.amber, () {
                     setS(() {
                       fromId = findByType('debit', fromId);
                       toId = findByType('credit', toId);
-                      desc.text = 'Pago de tarjeta';
+                      desc.text = S.t('tr.desc_card');
                     });
                   }),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _presetPill('A Ahorros', _Ios.indigoSoft, _Ios.indigo, () {
+                  child: _presetPill(S.t('tr.preset_save'), _Ios.indigoSoft, _Ios.indigo, () {
                     setS(() {
                       fromId = findByType('debit', fromId);
                       toId = findByType('savings', toId);
-                      desc.text = 'Aporte a ahorros';
+                      desc.text = S.t('tr.desc_save');
                     });
                   }),
                 ),
@@ -2618,26 +2692,32 @@ class _HomeShellState extends State<HomeShell> {
               controller: amt,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-              decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+              decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               key: ValueKey('from_$fromId'),
               initialValue: accs.any((a) => a['id'] == fromId) ? fromId : null,
-              items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
+              items: accs.map((a) => DropdownMenuItem<String>(
+                value: a['id'] as String,
+                child: Text('${S.accountNameLabel(a['name'] as String?)} (${S.accountTypeLabel(a['account_type'] as String?)})'),
+              )).toList(),
               onChanged: (v) => setS(() => fromId = v ?? fromId),
-              decoration: const InputDecoration(labelText: 'Sale de'),
+              decoration: InputDecoration(labelText: S.t('tr.from')),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               key: ValueKey('to_$toId'),
               initialValue: accs.any((a) => a['id'] == toId) ? toId : null,
-              items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
+              items: accs.map((a) => DropdownMenuItem<String>(
+                value: a['id'] as String,
+                child: Text('${S.accountNameLabel(a['name'] as String?)} (${S.accountTypeLabel(a['account_type'] as String?)})'),
+              )).toList(),
               onChanged: (v) => setS(() => toId = v ?? toId),
-              decoration: const InputDecoration(labelText: 'Entra a'),
+              decoration: InputDecoration(labelText: S.t('tr.to')),
             ),
             const SizedBox(height: 10),
-            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Concepto')),
+            TextField(controller: desc, decoration: InputDecoration(labelText: S.t('tr.concept'))),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
@@ -2655,9 +2735,9 @@ class _HomeShellState extends State<HomeShell> {
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();
-                  _toast('Movimiento registrado');
+                  _toast(S.t('tr.saved_toast'));
                 },
-                child: const Text('Confirmar Movimiento'),
+                child: Text(S.t('tr.confirm')),
               ),
             ),
           ],
@@ -2683,18 +2763,18 @@ class _HomeShellState extends State<HomeShell> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Bono / Ingreso Extra', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          const Text('Se suma al ahorro del ciclo actual sin alterar tu salario base.', style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+          Text(S.t('bonus.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          Text(S.t('bonus.sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
           TextField(
             controller: amt,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-            decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+            decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
           ),
           const SizedBox(height: 10),
-          TextField(controller: desc, decoration: const InputDecoration(labelText: 'Concepto', hintText: 'Ej. Bono, freelance, extra…')),
+          TextField(controller: desc, decoration: InputDecoration(labelText: S.t('tr.concept'), hintText: S.t('bonus.hint'))),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -2702,12 +2782,12 @@ class _HomeShellState extends State<HomeShell> {
               onPressed: () async {
                 final c = Money.parseUsdToCents(amt.text);
                 if (c <= 0) return;
-                await widget.repo.recordBonus(amountCents: c, description: desc.text.trim().isEmpty ? 'Bono extraordinario' : desc.text.trim());
+                await widget.repo.recordBonus(amountCents: c, description: desc.text.trim().isEmpty ? S.t('bonus.def_desc') : desc.text.trim());
                 if (mounted) Navigator.pop(context);
                 _reload();
-                _toast('Bono auditado agregado');
+                _toast(S.t('bonus.saved_toast'));
               },
-              child: const Text('Registrar Bono'),
+              child: Text(S.t('bonus.btn')),
             ),
           ),
         ],
@@ -2723,19 +2803,19 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Límite Mensual por Categoría', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('bud.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: cat,
-              items: BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              items: BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(S.categoryLabel(c)))).toList(),
               onChanged: (v) => setS(() => cat = v ?? cat),
-              decoration: const InputDecoration(labelText: 'Categoría'),
+              decoration: InputDecoration(labelText: S.t('sheet.category')),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: lim,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: 'Límite mensual (${Money.activeCode})'),
+              decoration: InputDecoration(labelText: S.tf('bud.limit_lbl', [Money.activeCode])),
             ),
             const SizedBox(height: 16),
             SizedBox(
@@ -2745,9 +2825,9 @@ class _HomeShellState extends State<HomeShell> {
                   await widget.repo.setBudget(cat, Money.parseUsdToCents(lim.text), 'monthly');
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();
-                  _toast('Presupuesto guardado');
+                  _toast(S.t('bud.saved_toast'));
                 },
-                child: const Text('Guardar Umbral'),
+                child: Text(S.t('bud.btn')),
               ),
             ),
           ],
@@ -2767,19 +2847,19 @@ class _HomeShellState extends State<HomeShell> {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(existing == null ? 'Nuevo Producto' : 'Editar Producto', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(existing == null ? S.t('prod.new') : S.t('prod.edit'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 14),
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'Nombre del producto', hintText: 'Ej. Arroz 5 lb')),
+            TextField(controller: name, decoration: InputDecoration(labelText: S.t('prod.name_lbl'), hintText: S.t('prod.name_hint'))),
             const SizedBox(height: 10),
             TextField(
               controller: price,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: 'Precio (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
+              decoration: InputDecoration(labelText: S.tf('prod.price_lbl', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
-            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Descripción', hintText: 'Marca, presentación o nota')),
+            TextField(controller: desc, decoration: InputDecoration(labelText: S.t('prod.desc_lbl'), hintText: S.t('prod.desc_hint'))),
             const SizedBox(height: 12),
-            const Text('Supermercado', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            Text(S.t('prod.store_lbl'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -2811,9 +2891,9 @@ class _HomeShellState extends State<HomeShell> {
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();
-                  _toast(existing == null ? 'Producto guardado' : 'Producto actualizado');
+                  _toast(existing == null ? S.t('prod.saved_toast') : S.t('prod.updated_toast'));
                 },
-                child: const Text('Guardar Producto'),
+                child: Text(S.t('prod.save_btn')),
               ),
             ),
           ],
@@ -2878,9 +2958,9 @@ class _OnboardingViewState extends State<_OnboardingView> {
     setState(() => _syncing = false);
     if (found != null) {
       _lanUrl.text = (found['lan_url'] as String?) ?? '';
-      _msg('PC encontrada: ${found['device_name']}');
+      _msg(S.tf('sync.found_pc', [found['device_name'] ?? '']));
     } else {
-      _msg('No se detectó por UDP. Escribe la URL LAN de tu PC (ej. http://192.168.1.X:8787).', error: true);
+      _msg(S.t('sync.not_found'), error: true);
     }
   }
 
@@ -2888,7 +2968,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
     final url = _lanUrl.text.trim();
     final pin = _lanPin.text.trim();
     if (url.isEmpty || pin.isEmpty) {
-      _msg('Ingresa la URL LAN y el PIN de 6 dígitos de tu PC.', error: true);
+      _msg(S.t('onb.err_empty'), error: true);
       return;
     }
     setState(() => _syncing = true);
@@ -2897,13 +2977,13 @@ class _OnboardingViewState extends State<_OnboardingView> {
       final res = await widget.repo.syncWithPcLan();
       final prof = await widget.repo.getProfile();
       if (prof == null) {
-        _msg('Conectado, pero aún no has configurado tu perfil en la PC.', error: true);
+        _msg(S.t('onb.err_no_pc_prof'), error: true);
       } else {
-        _msg('¡Listo! Se trajeron ${res['received']} datos de tu PC sin conflictos.');
+        _msg(S.tf('onb.ok_pulled', [res['received'] ?? 0]));
         widget.onDone();
       }
     } catch (e) {
-      _msg('No se pudo conectar: $e', error: true);
+      _msg(S.tf('onb.err_conn', [e]), error: true);
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -2922,11 +3002,30 @@ class _OnboardingViewState extends State<_OnboardingView> {
                 child: OutlinedButton.icon(
                   onPressed: widget.onSwitchProfile,
                   icon: const Icon(CupertinoIcons.person_2_fill, size: 16),
-                  label: Text('Perfil: ${widget.repo.activeProfileSlot.label} · Cambiar'),
+                  label: Text(S.tf('onb.profile_switch', [widget.repo.activeProfileSlot.label])),
                 ),
               ),
               const SizedBox(height: 12),
             ],
+            // Selector rápido de idioma en Onboarding
+            Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: 170,
+                child: CupertinoSlidingSegmentedControl<String>(
+                  groupValue: S.lang,
+                  backgroundColor: const Color(0xFFE5E5EA),
+                  children: const {
+                    'es': Padding(padding: EdgeInsets.symmetric(vertical: 5), child: Text('ES', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
+                    'en': Padding(padding: EdgeInsets.symmetric(vertical: 5), child: Text('EN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
+                  },
+                  onValueChanged: (v) {
+                    if (v != null) S.setLang(v);
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             Center(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(20),
@@ -2936,8 +3035,8 @@ class _OnboardingViewState extends State<_OnboardingView> {
             const SizedBox(height: 14),
             const Text('PersonalBank', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -0.8)),
             const SizedBox(height: 4),
-            const Text('Control financiero personal · 100% offline',
-                textAlign: TextAlign.center, style: TextStyle(color: _Ios.muted, fontSize: 14)),
+            Text(S.t('onb.tagline'),
+                textAlign: TextAlign.center, style: const TextStyle(color: _Ios.muted, fontSize: 14)),
             const SizedBox(height: 24),
 
             // Tarjeta principal: Traer datos de la PC
@@ -2960,12 +3059,12 @@ class _OnboardingViewState extends State<_OnboardingView> {
                         child: const Icon(CupertinoIcons.wifi, color: _Ios.blue, size: 20),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Sincronizar desde tu PC', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                            Text('Evita conflictos trayendo tus datos primero', style: TextStyle(fontSize: 12, color: _Ios.muted)),
+                            Text(S.t('onb.sync_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                            Text(S.t('onb.sync_sub'), style: const TextStyle(fontSize: 12, color: _Ios.muted)),
                           ],
                         ),
                       ),
@@ -2977,13 +3076,13 @@ class _OnboardingViewState extends State<_OnboardingView> {
                     child: OutlinedButton.icon(
                       onPressed: _syncing ? null : _discoverPc,
                       icon: const Icon(CupertinoIcons.radiowaves_right, size: 18),
-                      label: const Text('Descubrir PC en mi Wi-Fi'),
+                      label: Text(S.t('sync.discover')),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(controller: _lanUrl, decoration: const InputDecoration(labelText: 'URL LAN de tu PC', hintText: 'http://192.168.1.X:8787')),
+                  TextField(controller: _lanUrl, decoration: InputDecoration(labelText: S.t('sync.url_label'), hintText: 'http://192.168.1.X:8787')),
                   const SizedBox(height: 10),
-                  TextField(controller: _lanPin, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN de 6 dígitos (ver PC)')),
+                  TextField(controller: _lanPin, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: S.t('sync.pin_label'))),
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
@@ -2992,7 +3091,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                       icon: _syncing
                           ? const CupertinoActivityIndicator(color: Colors.white)
                           : const Icon(CupertinoIcons.arrow_down_circle_fill, size: 19),
-                      label: Text(_syncing ? 'Conectando…' : 'Traer mis datos de la PC'),
+                      label: Text(_syncing ? S.t('onb.connecting') : S.t('onb.pull_pc')),
                     ),
                   ),
                 ],
@@ -3017,35 +3116,35 @@ class _OnboardingViewState extends State<_OnboardingView> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Empezar desde cero en el celular', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
+                        Text(S.t('onb.manual_title'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
                         Icon(_showManualForm ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 18, color: _Ios.subtle),
                       ],
                     ),
                   ),
                   if (_showManualForm) ...[
                     const SizedBox(height: 14),
-                    TextField(controller: _name, decoration: const InputDecoration(labelText: 'Tu Nombre')),
+                    TextField(controller: _name, decoration: InputDecoration(labelText: S.t('onb.your_name'))),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: _cycle,
-                      items: const [
-                        DropdownMenuItem(value: 'quincenal', child: Text('Quincenal')),
-                        DropdownMenuItem(value: 'catorcenal', child: Text('Catorcenal (14 días)')),
-                        DropdownMenuItem(value: 'mensual', child: Text('Mensual')),
+                      items: [
+                        DropdownMenuItem(value: 'quincenal', child: Text(S.t('cycle.semi'))),
+                        DropdownMenuItem(value: 'catorcenal', child: Text(S.t('cycle.biweekly'))),
+                        DropdownMenuItem(value: 'mensual', child: Text(S.t('cycle.monthly'))),
                       ],
                       onChanged: (v) => setState(() => _cycle = v ?? 'quincenal'),
-                      decoration: const InputDecoration(labelText: 'Ciclo de pago'),
+                      decoration: InputDecoration(labelText: S.t('onb.cycle')),
                     ),
                     const SizedBox(height: 10),
-                    TextField(controller: _salary, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Salario base por ciclo')),
+                    TextField(controller: _salary, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.salary'))),
                     const SizedBox(height: 10),
-                    TextField(controller: _cash, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Efectivo inicial')),
+                    TextField(controller: _cash, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.cash'))),
                     const SizedBox(height: 10),
-                    TextField(controller: _debit, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Débito inicial')),
+                    TextField(controller: _debit, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.debit'))),
                     const SizedBox(height: 10),
-                    TextField(controller: _creditLim, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Límite Tarjeta Crédito')),
+                    TextField(controller: _creditLim, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.credit_lim'))),
                     const SizedBox(height: 10),
-                    TextField(controller: _savings, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Ahorros iniciales')),
+                    TextField(controller: _savings, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.savings'))),
                     const SizedBox(height: 14),
                     SizedBox(
                       width: double.infinity,
@@ -3066,7 +3165,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                           );
                           widget.onDone();
                         },
-                        child: const Text('Crear perfil nuevo'),
+                        child: Text(S.t('onb.create_profile')),
                       ),
                     ),
                   ],

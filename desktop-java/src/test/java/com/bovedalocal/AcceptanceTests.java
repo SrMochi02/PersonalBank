@@ -1,6 +1,7 @@
 package com.bovedalocal;
 
 import com.bovedalocal.db.Database;
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Models.*;
 import static com.bovedalocal.model.Models.*;
 import com.bovedalocal.model.Money;
@@ -43,6 +44,7 @@ public final class AcceptanceTests {
         run("Metas (Cuenta de ahorro aparte + ahorro mensual + Sync LAN)", AcceptanceTests::testVaultSavingsPotsAndLanSync);
         run("Múltiples metas en una sola cuenta de ahorro + aporte a meta + Sync LAN", AcceptanceTests::testMultipleGoalsInsideOneChanchitoAndSync);
         run("Edición completa de gastos + Ahorro real + Diagnóstico de recortes", AcceptanceTests::testFullTxEditAndRealSavingsDiagnosis);
+        run("Internacionalización ES/EN sin romper categorías ni Sync", AcceptanceTests::testI18nBilingualSwitching);
         run("Servidor HTTP LAN Java 21 (PIN 6 dígitos + /api/health + /api/sync)", AcceptanceTests::testHttpLanSyncServer);
 
         System.out.println("\n====================================================");
@@ -495,6 +497,24 @@ public final class AcceptanceTests {
         assertTrue(!diag.cutCandidates().isEmpty(), "Diagnóstico encuentra gastos concretos para recortar");
         assertTrue(diag.extraSavingsPotentialCents() > 0, "Calcula ahorro extra concreto posible");
         assertTrue(diag.projectedMonthlyWithCutsCents() > rsm.realisticMonthlyProjectionCents(), "Proyección con recortes supera el ahorro actual");
+    }
+
+    private static void testI18nBilingualSwitching() {
+        String prev = I18n.getLang();
+        try {
+            I18n.setLang("es");
+            assertEq("Resumen", I18n.t("nav.dashboard"), "ES dashboard label");
+            assertEq("Café y Snacks", I18n.categoryLabel("Café y Snacks"), "ES category label");
+
+            I18n.setLang("en");
+            assertEq("Overview", I18n.t("nav.dashboard"), "EN dashboard label");
+            assertEq("Coffee & Snacks", I18n.categoryLabel("Café y Snacks"), "EN translated category");
+            assertEq("Café y Snacks", I18n.categoryToCanonical("Coffee & Snacks"), "EN -> canonical DB category round-trip");
+            assertEq("Groceries", I18n.categoryLabel("Supermercado"), "EN groceries");
+            assertEq("Supermercado", I18n.categoryToCanonical("Groceries"), "EN groceries -> canonical");
+        } finally {
+            I18n.setLang(prev);
+        }
     }
 
     private static void testHttpLanSyncServer() throws Exception {

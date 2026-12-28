@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:bovedalocal_mobile/core/i18n.dart';
 import 'package:bovedalocal_mobile/core/models.dart';
 import 'package:bovedalocal_mobile/main.dart';
 import 'package:bovedalocal_mobile/services/boveda_services.dart';
@@ -163,7 +164,8 @@ class _FakeRepo extends BovedaRepository {
 
 void main() {
   testWidgets('Boots cleanly to Onboarding view', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'app_lang': 'es'});
+    await S.setLang('es');
     final repo = _FakeRepo(hasProfile: false);
     await repo.init();
     await tester.pumpWidget(BovedaLocalApp(repo: repo));
@@ -173,7 +175,8 @@ void main() {
   });
 
   testWidgets('Boots cleanly to Dashboard and switches all 5 tabs', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'app_lang': 'es'});
+    await S.setLang('es');
     final repo = _FakeRepo(hasProfile: true);
     await repo.init();
     await tester.pumpWidget(BovedaLocalApp(repo: repo));
@@ -187,7 +190,8 @@ void main() {
   });
 
   testWidgets('Switches between multiple isolated user profiles cleanly', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'app_lang': 'es'});
+    await S.setLang('es');
     final repo = _FakeRepo(hasProfile: true);
     await repo.init();
     await tester.pumpWidget(BovedaLocalApp(repo: repo));
@@ -204,5 +208,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.activeProfileSlotId, 'p_other');
     expect(find.textContaining('Hola, María'), findsOneWidget);
+  });
+
+  testWidgets('Live bilingual switch ES -> EN updates UI instantly', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_lang': 'es'});
+    await S.setLang('es');
+    final repo = _FakeRepo(hasProfile: true);
+    await repo.init();
+    await tester.pumpWidget(BovedaLocalApp(repo: repo));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Resumen'), findsWidgets);
+    await S.setLang('en');
+    await tester.pumpAndSettle();
+    expect(find.text('Overview'), findsWidgets);
+    expect(find.text('Goals'), findsWidgets);
+    expect(S.categoryLabel('Café y Snacks'), 'Coffee & Snacks');
+    await S.setLang('es');
   });
 }

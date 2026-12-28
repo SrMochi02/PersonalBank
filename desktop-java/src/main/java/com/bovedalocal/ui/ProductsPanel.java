@@ -1,5 +1,6 @@
 package com.bovedalocal.ui;
 
+import com.bovedalocal.i18n.I18n;
 import com.bovedalocal.model.Ids;
 import com.bovedalocal.model.Models.*;
 import static com.bovedalocal.model.Models.*;
@@ -14,33 +15,33 @@ import java.nio.file.Files;
 import java.util.List;
 
 /**
- * Módulo Manual de Productos (CRUD: crear, editar, borrar) + Comparador de Canasta Local estilo Apple Light.
+ * Módulo Manual de Productos (CRUD) + Comparador de Canasta Local (ES/EN).
  */
 public final class ProductsPanel extends JPanel {
     private final AppContext ctx;
     private String editingProductId = null;
 
-    private final JLabel lblFormTitle = BankingTheme.sectionTitle("Nuevo Producto (Catálogo Manual)");
+    private final JLabel lblFormTitle = BankingTheme.sectionTitle(I18n.t("prod.new_title"));
     private final JTextField tfName = BankingTheme.textField(16);
     private final JTextField tfPrice = BankingTheme.textField(8);
     private final JTextField tfDesc = BankingTheme.textField(20);
     private final JComboBox<String> cbStore = BankingTheme.comboBox(SUPPORTED_STORES);
     private final JTextField tfUnit = BankingTheme.textField(8);
     private final JTextField tfDate = BankingTheme.textField(10);
-    private final JButton btnSave = BankingTheme.primaryButton("Guardar Producto");
-    private final JButton btnCancelEdit = BankingTheme.secondaryButton("Cancelar Edición");
+    private final JButton btnSave = BankingTheme.primaryButton(I18n.t("prod.save"));
+    private final JButton btnCancelEdit = BankingTheme.secondaryButton(I18n.t("prod.cancel_edit"));
 
     private final JTextField tfSearch = BankingTheme.textField(18);
     private final JComboBox<String> cbFilterStore;
 
     private final DefaultTableModel prodModel = new DefaultTableModel(
-            new String[]{"ID", "Producto", "Descripción", "Cadena", "Unidad", "Captura", "Precio"}, 0) {
+            new String[]{"ID", I18n.t("ledger.col.prod"), I18n.t("prod.desc"), I18n.t("prod.col.store"), I18n.t("prod.col.unit"), I18n.t("prod.col.captured"), I18n.t("prod.col.price")}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable prodTable = new JTable(prodModel);
 
     private final DefaultTableModel compareModel = new DefaultTableModel(
-            new String[]{"Producto", "Cadenas", "Mejor Opción", "Mínimo", "Máximo", "Ahorro", "%", "Comparativa por Cadena"}, 0) {
+            new String[]{I18n.t("ledger.col.prod"), I18n.t("prod.col.stores"), I18n.t("prod.col.best"), I18n.t("prod.col.min"), I18n.t("prod.col.max"), I18n.t("prod.col.savings"), "%", I18n.t("prod.col.offers")}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable compareTable = new JTable(compareModel);
@@ -52,11 +53,10 @@ public final class ProductsPanel extends JPanel {
         setBorder(new EmptyBorder(20, 26, 22, 26));
 
         String[] storeFilters = new String[SUPPORTED_STORES.length + 1];
-        storeFilters[0] = "Todas";
+        storeFilters[0] = I18n.t("prod.all_stores");
         System.arraycopy(SUPPORTED_STORES, 0, storeFilters, 1, SUPPORTED_STORES.length);
         cbFilterStore = BankingTheme.comboBox(storeFilters);
 
-        // 1. Formulario CRUD
         JPanel formCard = BankingTheme.card(new BorderLayout(0, 12));
         JPanel head = new JPanel(new BorderLayout());
         head.setOpaque(false);
@@ -64,9 +64,9 @@ public final class ProductsPanel extends JPanel {
 
         JPanel csvBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         csvBtns.setOpaque(false);
-        JButton btnExport = BankingTheme.secondaryButton("Exportar CSV");
+        JButton btnExport = BankingTheme.secondaryButton(I18n.t("prod.export_csv"));
         btnExport.addActionListener(e -> exportCsv());
-        JButton btnImport = BankingTheme.secondaryButton("Importar CSV");
+        JButton btnImport = BankingTheme.secondaryButton(I18n.t("prod.import_csv"));
         btnImport.addActionListener(e -> importCsv());
         csvBtns.add(btnExport);
         csvBtns.add(btnImport);
@@ -75,14 +75,14 @@ public final class ProductsPanel extends JPanel {
 
         JPanel grid = new JPanel(new GridLayout(2, 3, 12, 10));
         grid.setOpaque(false);
-        tfUnit.setText("unidad");
+        tfUnit.setText(I18n.isEnglish() ? "unit" : "unidad");
         tfDate.setText(Ids.todayIso());
-        grid.add(labeled("Nombre del Producto", tfName));
-        grid.add(labeled("Precio USD ($)", tfPrice));
-        grid.add(labeled("Cadena / Supermercado", cbStore));
-        grid.add(labeled("Descripción", tfDesc));
-        grid.add(labeled("Unidad / Presentación", tfUnit));
-        grid.add(labeled("Fecha de captura", tfDate));
+        grid.add(labeled(I18n.t("prod.name"), tfName));
+        grid.add(labeled(I18n.tf("prod.price", Money.getActiveCurrencyCode()), tfPrice));
+        grid.add(labeled(I18n.t("prod.store"), cbStore));
+        grid.add(labeled(I18n.t("prod.desc"), tfDesc));
+        grid.add(labeled(I18n.t("prod.unit"), tfUnit));
+        grid.add(labeled(I18n.t("prod.date"), tfDate));
         formCard.add(grid, BorderLayout.CENTER);
 
         JPanel formActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -95,17 +95,16 @@ public final class ProductsPanel extends JPanel {
         formCard.add(formActions, BorderLayout.SOUTH);
         add(formCard, BorderLayout.NORTH);
 
-        // 2. Catálogo CRUD + Comparador
         JPanel listCard = BankingTheme.card(new BorderLayout(0, 12));
         JPanel searchBar = new JPanel(new BorderLayout());
         searchBar.setOpaque(false);
 
         JPanel leftSearch = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         leftSearch.setOpaque(false);
-        leftSearch.add(BankingTheme.mutedLabel("Buscar:"));
+        leftSearch.add(BankingTheme.mutedLabel(I18n.t("prod.search")));
         leftSearch.add(tfSearch);
         leftSearch.add(cbFilterStore);
-        JButton btnSearch = BankingTheme.secondaryButton("Filtrar");
+        JButton btnSearch = BankingTheme.secondaryButton(I18n.t("prod.filter"));
         btnSearch.addActionListener(e -> refresh());
         tfSearch.addActionListener(e -> refresh());
         cbFilterStore.addActionListener(e -> refresh());
@@ -113,9 +112,9 @@ public final class ProductsPanel extends JPanel {
 
         JPanel rightCrud = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightCrud.setOpaque(false);
-        JButton btnEdit = BankingTheme.amberButton("Editar");
+        JButton btnEdit = BankingTheme.amberButton(I18n.t("app.edit"));
         btnEdit.addActionListener(e -> startEditSelected());
-        JButton btnDelete = BankingTheme.dangerButton("Borrar");
+        JButton btnDelete = BankingTheme.dangerButton(I18n.t("app.delete"));
         btnDelete.addActionListener(e -> deleteSelected());
         rightCrud.add(btnEdit);
         rightCrud.add(btnDelete);
@@ -131,13 +130,13 @@ public final class ProductsPanel extends JPanel {
         prodTable.getColumnModel().getColumn(0).setMinWidth(0);
         prodTable.getColumnModel().getColumn(0).setMaxWidth(0);
         prodTable.getColumnModel().getColumn(6).setCellRenderer(BankingTheme.rightMonoRenderer());
-        tabs.addTab("Mis Productos (CRUD)", BankingTheme.cleanScroll(prodTable));
+        tabs.addTab(I18n.t("prod.tab_crud"), BankingTheme.cleanScroll(prodTable));
 
         BankingTheme.styleTable(compareTable);
         compareTable.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
         compareTable.getColumnModel().getColumn(4).setCellRenderer(BankingTheme.rightMonoRenderer());
         compareTable.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
-        tabs.addTab("Comparador de Canasta", BankingTheme.cleanScroll(compareTable));
+        tabs.addTab(I18n.t("prod.tab_compare"), BankingTheme.cleanScroll(compareTable));
 
         listCard.add(tabs, BorderLayout.CENTER);
         add(listCard, BorderLayout.CENTER);
@@ -147,29 +146,22 @@ public final class ProductsPanel extends JPanel {
         try {
             long priceCents = Money.parseUsdToCents(tfPrice.getText());
             if (editingProductId == null) {
-                ctx.catalog.createProduct(
-                        tfName.getText(), priceCents, tfDesc.getText(),
-                        (String) cbStore.getSelectedItem(), tfUnit.getText(), tfDate.getText(), "manual"
-                );
+                ctx.catalog.createProduct(tfName.getText(), priceCents, tfDesc.getText(),
+                        (String) cbStore.getSelectedItem(), tfUnit.getText(), tfDate.getText(), "manual");
             } else {
-                ctx.catalog.updateProduct(
-                        editingProductId, tfName.getText(), priceCents, tfDesc.getText(),
-                        (String) cbStore.getSelectedItem(), tfUnit.getText(), tfDate.getText()
-                );
+                ctx.catalog.updateProduct(editingProductId, tfName.getText(), priceCents, tfDesc.getText(),
+                        (String) cbStore.getSelectedItem(), tfUnit.getText(), tfDate.getText());
             }
             resetForm();
             ctx.notifyDataChanged();
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Error guardando producto", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
         }
     }
 
     private void startEditSelected() {
         int r = prodTable.getSelectedRow();
-        if (r < 0) {
-            JOptionPane.showMessageDialog(this, "Selecciona un producto de 'Mis Productos (CRUD)' para editar.");
-            return;
-        }
+        if (r < 0) { JOptionPane.showMessageDialog(this, I18n.t("prod.msg.sel_edit")); return; }
         String id = String.valueOf(prodModel.getValueAt(r, 0));
         ProductRecord p = ctx.catalog.getProduct(id);
         editingProductId = p.id();
@@ -179,21 +171,17 @@ public final class ProductsPanel extends JPanel {
         cbStore.setSelectedItem(p.storeName());
         tfUnit.setText(p.unitLabel());
         tfDate.setText(p.capturedAt());
-        lblFormTitle.setText("Editando: " + p.name());
-        btnSave.setText("Guardar Cambios");
+        lblFormTitle.setText(I18n.tf("prod.edit_title", p.name()));
+        btnSave.setText(I18n.t("app.save_changes"));
         btnCancelEdit.setVisible(true);
     }
 
     private void deleteSelected() {
         int r = prodTable.getSelectedRow();
-        if (r < 0) {
-            JOptionPane.showMessageDialog(this, "Selecciona un producto para borrar.");
-            return;
-        }
+        if (r < 0) { JOptionPane.showMessageDialog(this, I18n.t("prod.msg.sel_del")); return; }
         String id = String.valueOf(prodModel.getValueAt(r, 0));
         String name = String.valueOf(prodModel.getValueAt(r, 1));
-        int ok = JOptionPane.showConfirmDialog(this, "¿Borrar el producto '" + name + "'?", "Confirmar borrado", JOptionPane.YES_NO_OPTION);
-        if (ok == JOptionPane.YES_OPTION) {
+        if (JOptionPane.showConfirmDialog(this, I18n.tf("prod.msg.conf_del", name), I18n.t("app.confirm"), JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
             ctx.catalog.deleteProduct(id);
             if (id.equals(editingProductId)) resetForm();
             ctx.notifyDataChanged();
@@ -205,22 +193,22 @@ public final class ProductsPanel extends JPanel {
         tfName.setText("");
         tfPrice.setText("");
         tfDesc.setText("");
-        tfUnit.setText("unidad");
+        tfUnit.setText(I18n.isEnglish() ? "unit" : "unidad");
         tfDate.setText(Ids.todayIso());
-        lblFormTitle.setText("Nuevo Producto (Catálogo Manual)");
-        btnSave.setText("Guardar Producto");
+        lblFormTitle.setText(I18n.t("prod.new_title"));
+        btnSave.setText(I18n.t("prod.save"));
         btnCancelEdit.setVisible(false);
     }
 
     private void exportCsv() {
         JFileChooser fc = new JFileChooser();
-        fc.setSelectedFile(new java.io.File("personalbank_productos.csv"));
+        fc.setSelectedFile(new java.io.File("personalbank_products.csv"));
         if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
             try {
                 Files.writeString(fc.getSelectedFile().toPath(), ctx.catalog.exportCsv(), StandardCharsets.UTF_8);
-                JOptionPane.showMessageDialog(this, "Catálogo exportado a CSV.");
+                JOptionPane.showMessageDialog(this, I18n.t("prod.msg.exported"));
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
             }
         }
     }
@@ -232,9 +220,9 @@ public final class ProductsPanel extends JPanel {
                 String text = Files.readString(fc.getSelectedFile().toPath(), StandardCharsets.UTF_8);
                 int count = ctx.catalog.importCsv(text);
                 ctx.notifyDataChanged();
-                JOptionPane.showMessageDialog(this, "Se importaron " + count + " productos.");
+                JOptionPane.showMessageDialog(this, I18n.tf("prod.msg.imported", count));
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
             }
         }
     }
@@ -242,6 +230,7 @@ public final class ProductsPanel extends JPanel {
     public void refresh() {
         String q = tfSearch.getText();
         String store = (String) cbFilterStore.getSelectedItem();
+        if (I18n.t("prod.all_stores").equals(store)) store = "Todas";
 
         prodModel.setRowCount(0);
         for (ProductRecord p : ctx.catalog.listProducts(q, store)) {
@@ -262,13 +251,9 @@ public final class ProductsPanel extends JPanel {
             }
             compareModel.addRow(new Object[]{
                     bc.productName() + " (" + bc.unitLabel() + ")",
-                    bc.storesCompared(),
-                    bc.cheapestStore(),
-                    Money.formatUsd(bc.cheapestPriceCents()),
-                    Money.formatUsd(bc.highestPriceCents()),
-                    Money.formatUsd(bc.savingsCents()),
-                    bc.savingsPct() + "%",
-                    offers.toString()
+                    bc.storesCompared(), bc.cheapestStore(),
+                    Money.formatUsd(bc.cheapestPriceCents()), Money.formatUsd(bc.highestPriceCents()),
+                    Money.formatUsd(bc.savingsCents()), bc.savingsPct() + "%", offers.toString()
             });
         }
     }

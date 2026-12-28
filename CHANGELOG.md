@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes de **PersonalBank** (proyecto personal sin fines de lucro creado 100% con IA).
 
+## [1.8.0] — Soporte Bilingüe Completo (Español / English)
+
+### Internacionalización (i18n) en PC y Android
+- **Cambio de idioma en vivo (`Español | English`)** sin reiniciar la app: selector directo en la barra lateral y en **Sync y Perfil** (PC), y selector segmentado en **Sync y Perfil** y en el Onboarding (Android).
+- **Detección automática del idioma del sistema** en el primer arranque, guardando la preferencia localmente (`ui_lang.txt` en PC / `SharedPreferences` en Android).
+- **Datos 100% compatibles entre idiomas:** las claves internas de SQLite (`tx_type`, `cycle_type`, `account_type` y categorías canónicas) permanecen intactas, por lo que cambiar de idioma o sincronizar una PC en Inglés con un Android en Español **nunca duplica categorías ni genera conflictos LAN**.
+- **Arquitectura extensible:** diccionarios separados (`messages_es.properties` / `messages_en.properties` en Java 21 y `lib/core/i18n.dart` en Flutter) listos para sumar nuevos idiomas en futuras versiones.
+- Nuevas pruebas automatizadas bilingües: **14/14** en Java PC y **4/4** en Flutter Android.
+- **Documentación bilingüe en GitHub:** `README.md` en Inglés (para alcance global) + `README.es.md` en Español con selector superior.
+
 ## [1.7.0] — Release Oficial Inicial
 
 ### PC Desktop (Java 21 LTS + Swing + SQLite)
