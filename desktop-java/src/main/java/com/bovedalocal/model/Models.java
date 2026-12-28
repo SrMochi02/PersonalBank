@@ -211,6 +211,31 @@ public final class Models {
             List<CutCandidate> cutCandidates
     ) {}
 
+    public record RealSavingsMetrics(
+            long realSavedCycleCents,
+            long realSavedMonthCents,
+            long realisticMonthlyProjectionCents
+    ) {}
+
+    public record SavingsDiagnosis(
+            String scope,
+            String periodLabel,
+            String startDate,
+            String endDate,
+            long incomeCents,
+            long spentCents,
+            long antCents,
+            long realSavedPeriodCents,
+            long realisticMonthlySavingsCents,
+            long extraSavingsPotentialCents,
+            long projectedMonthlyWithCutsCents,
+            String timingAdvice,
+            List<CategoryStatus> categoryBreakdown,
+            List<CategoryStatus> top3OverBudget,
+            List<CutCandidate> cutCandidates,
+            List<String> actionTips
+    ) {}
+
     public record ProductRecord(
             String id,
             String name,

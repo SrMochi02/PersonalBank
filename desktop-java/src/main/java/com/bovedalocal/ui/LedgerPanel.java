@@ -147,6 +147,11 @@ public final class LedgerPanel extends JPanel {
         txTable.getColumnModel().getColumn(0).setMinWidth(0);
         txTable.getColumnModel().getColumn(0).setMaxWidth(0);
         txTable.getColumnModel().getColumn(7).setCellRenderer(BankingTheme.rightMonoRenderer());
+        txTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) editSelectedTx();
+            }
+        });
         histCard.add(BankingTheme.cleanScroll(txTable), BorderLayout.CENTER);
         bottomGrid.add(histCard, BorderLayout.CENTER);
 

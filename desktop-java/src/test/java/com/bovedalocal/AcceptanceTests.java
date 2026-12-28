@@ -42,6 +42,7 @@ public final class AcceptanceTests {
         run("Salario mensual con quincenas asimétricas y modo mensual", AcceptanceTests::testMonthlyAndAsymmetricQuincenaSalary);
         run("Metas (Cuenta de ahorro aparte + ahorro mensual + Sync LAN)", AcceptanceTests::testVaultSavingsPotsAndLanSync);
         run("Múltiples metas en una sola cuenta de ahorro + aporte a meta + Sync LAN", AcceptanceTests::testMultipleGoalsInsideOneChanchitoAndSync);
+        run("Edición completa de gastos + Ahorro real + Diagnóstico de recortes", AcceptanceTests::testFullTxEditAndRealSavingsDiagnosis);
         run("Servidor HTTP LAN Java 21 (PIN 6 dígitos + /api/health + /api/sync)", AcceptanceTests::testHttpLanSyncServer);
 
         System.out.println("\n====================================================");
@@ -441,9 +442,9 @@ public final class AcceptanceTests {
         SavingsGoal g2Updated = p2.goals().stream().filter(g -> g.id().equals(g2.id())).findFirst().orElseThrow();
         assertEq(Money.usdToCents(100.00), g2Updated.allocatedCents(), "Meta Laptop sube a $100.00");
         assertEq(50.0, g2Updated.progressPct(), "Meta Laptop al 50%");
-        SavingsGoal g3Shared = p2.goals().stream().filter(g -> g.name().equals("Viaje")).findFirst().orElseThrow();
-        assertEq(Money.usdToCents(25.00), g3Shared.effectiveSavedCents(), "Meta Viaje refleja los $25.00 libres de la cuenta");
-        assertEq(8.3, g3Shared.progressPct(), "Meta Viaje calcula su porcentaje individual (8.3%)");
+        SavingsGoal g3Untouched = p2.goals().stream().filter(g -> g.name().equals("Viaje")).findFirst().orElseThrow();
+        assertEq(0L, g3Untouched.allocatedCents(), "Meta Viaje sigue en $0.00 cuando se deposita a otra meta");
+        assertEq(0.0, g3Untouched.progressPct(), "Meta Viaje sigue en 0% sin afectarse por otra meta");
         assertEq("Laptop", s2.recentMovements().get(0).goalName(), "Movimiento etiquetado con la meta");
 
         // Sync LAN -> Android recibe la cuenta y sus 3 metas intactas
@@ -454,6 +455,46 @@ public final class AcceptanceTests {
         assertEq(Money.usdToCents(175.00), phVs.totalSavedCents(), "Android ve los $175.00 exactos");
         assertEq(Money.usdToCents(50.00), phVs.pots().get(0).goals().stream().filter(g -> g.id().equals(g1.id())).findFirst().orElseThrow().allocatedCents(),
                 "Meta Emergencias sincronizada con $50.00");
+    }
+
+    private static void testFullTxEditAndRealSavingsDiagnosis() throws Exception {
+        Database db = new Database(tempDb("diag_real.db"));
+        LedgerService ledger = new LedgerService(db, "pc-diag");
+        VaultService vault = new VaultService(db, ledger, "pc-diag");
+        AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-diag");
+
+        ledger.saveOnboarding("Usuario", "USD", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(500), 0, Money.usdToCents(500), Money.usdToCents(500), 0, 0);
+        ledger.updateProfileSettings("Usuario", "USD", "quincenal", 15, "2026-12-01",
+                Money.usdToCents(1000), Money.usdToCents(450));
+
+        // Registrar gasto olvidando la categoría ("Otros") y editar TODOS sus campos después
+        TransactionRecord tx = ledger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(4.50),
+                "Otros", "", "Café frío", "2026-12-20T10:00:00Z", false, "", null);
+        TransactionRecord edited = ledger.updateTransaction(tx.id(), "expense", ACC_CASH_ID, null, Money.usdToCents(5.00),
+                "Café y Snacks", "Cafetería", "Café helado grande", "2026-12-20T11:30:00Z", true, "Categoría corregida");
+        assertEq("Café y Snacks", edited.category(), "Categoría actualizada correctamente");
+        assertEq("Cafetería", edited.subcategory(), "Subcategoría actualizada");
+        assertEq(ACC_CASH_ID, edited.accountId(), "Cuenta actualizada a Efectivo");
+        assertEq(true, edited.isAntExpense(), "Etiqueta hormiga actualizada");
+
+        // Más gastos hormiga repetidos para diagnóstico
+        ledger.recordTransaction("expense", ACC_CASH_ID, null, Money.usdToCents(5.00), "Café y Snacks", "", "Café helado grande", "2026-12-21T11:00:00Z", true, "", null);
+        ledger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(60.00), "Entretenimiento", "", "Salidas", "2026-12-22T20:00:00Z", false, "", null);
+
+        // Usuario mete $30 reales a una Meta en la quincena -> proyección realista mensual debe ser $60 (NO $900+!)
+        SavingsPot pot = vault.createPot("Mi Ahorro", "Banco", 0, 0);
+        SavingsGoal goal = vault.createGoal(pot.id(), "Meta A", Money.usdToCents(300), 0, "");
+        vault.recordMovement(pot.id(), goal.id(), "deposit", Money.usdToCents(30.00), "Aporte quincena", null, "2026-12-22T12:00:00Z");
+
+        RealSavingsMetrics rsm = analytics.getRealSavingsMetrics(LocalDate.of(2026, 12, 23));
+        assertEq(Money.usdToCents(30.00), rsm.realSavedCycleCents(), "Ahorro real de la quincena = $30.00");
+        assertEq(Money.usdToCents(60.00), rsm.realisticMonthlyProjectionCents(), "Proyección mensual realista = $60.00 (no el sobrante inflado)");
+
+        SavingsDiagnosis diag = analytics.runSavingsDiagnosis("cycle", LocalDate.of(2026, 12, 23));
+        assertTrue(!diag.cutCandidates().isEmpty(), "Diagnóstico encuentra gastos concretos para recortar");
+        assertTrue(diag.extraSavingsPotentialCents() > 0, "Calcula ahorro extra concreto posible");
+        assertTrue(diag.projectedMonthlyWithCutsCents() > rsm.realisticMonthlyProjectionCents(), "Proyección con recortes supera el ahorro actual");
     }
 
     private static void testHttpLanSyncServer() throws Exception {

@@ -150,11 +150,14 @@ public final class VaultPanel extends JPanel {
         gBtns.setOpaque(false);
         JButton btnNewGoal = BankingTheme.primaryButton("+ Nueva Meta");
         btnNewGoal.addActionListener(e -> openGoalDialog(getSelectedPot(), null));
+        JButton btnAllocFree = BankingTheme.emeraldButton("Asignar libre");
+        btnAllocFree.addActionListener(e -> allocateFreeToSelectedGoal());
         JButton btnEditGoal = BankingTheme.secondaryButton("Editar");
         btnEditGoal.addActionListener(e -> editSelectedGoal());
         JButton btnDelGoal = BankingTheme.dangerButton("Borrar");
         btnDelGoal.addActionListener(e -> deleteSelectedGoal());
         gBtns.add(btnNewGoal);
+        gBtns.add(btnAllocFree);
         gBtns.add(btnEditGoal);
         gBtns.add(btnDelGoal);
         gHead.add(gBtns, BorderLayout.EAST);
@@ -428,7 +431,7 @@ public final class VaultPanel extends JPanel {
         tfDate.setText(Ids.todayIso());
 
         BankingTheme.addFormRow(form, 0, "Cuenta de Ahorro", cbPot);
-        BankingTheme.addFormRow(form, 1, "Aplicar a meta (opcional)", cbGoal);
+        BankingTheme.addFormRow(form, 1, "¿A qué meta va este ahorro?", cbGoal);
         BankingTheme.addFormRow(form, 2, "Monto (" + Money.getActiveCurrencyCode() + ")", tfAmt);
         BankingTheme.addFormRow(form, 3, isDeposit ? "¿De dónde viene?" : "¿A dónde va?", cbSource);
         BankingTheme.addFormRow(form, 4, "Nota", tfNote);
@@ -498,6 +501,37 @@ public final class VaultPanel extends JPanel {
             }
         }
         return pot.goals().get(0);
+    }
+
+    private void allocateFreeToSelectedGoal() {
+        SavingsPot pot = getSelectedPot();
+        SavingsGoal g = getSelectedGoal();
+        if (pot == null || g == null) {
+            JOptionPane.showMessageDialog(this, "Primero selecciona o crea una meta.");
+            return;
+        }
+        long free = Math.max(0L, pot.unassignedCents());
+        if (free <= 0) {
+            JOptionPane.showMessageDialog(this, "No hay saldo libre sin asignar en esta cuenta. Usa '+ Meter Ahorro' para ingresar dinero nuevo a «" + g.name() + "».");
+            return;
+        }
+        String input = JOptionPane.showInputDialog(
+                this,
+                "¿Cuánto del saldo libre (" + Money.formatUsd(free) + ") deseas asignar a «" + g.name() + "»?",
+                Money.formatPlainUsd(free)
+        );
+        if (input == null || input.isBlank()) return;
+        try {
+            long amt = Money.parseUsdToCents(input);
+            if (amt > free) {
+                JOptionPane.showMessageDialog(this, "Solo tienes " + Money.formatUsd(free) + " libres en esta cuenta.", "Monto excedido", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            ctx.vault.allocateFreeBalanceToGoal(g.id(), amt);
+            ctx.notifyDataChanged();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void editSelectedGoal() {
@@ -616,9 +650,9 @@ public final class VaultPanel extends JPanel {
         lblName.setForeground(BankingTheme.TEXT);
         nameBox.add(lblName);
         JLabel modeTag = BankingTheme.statusPill(
-                g.isDedicated() ? "Apartado" : "Con saldo cuenta",
-                g.isDedicated() ? BankingTheme.ACCENT_SOFT : BankingTheme.BG,
-                g.isDedicated() ? BankingTheme.ACCENT : BankingTheme.MUTED
+                g.allocatedCents() > 0 ? "Ahorrado en esta meta" : "Sin aporte aún",
+                g.allocatedCents() > 0 ? BankingTheme.EMERALD_SOFT : BankingTheme.BG,
+                g.allocatedCents() > 0 ? BankingTheme.EMERALD : BankingTheme.MUTED
         );
         nameBox.add(modeTag);
         rowTop.add(nameBox, BorderLayout.WEST);
@@ -631,16 +665,16 @@ public final class VaultPanel extends JPanel {
         rowTop.add(pctPill, BorderLayout.EAST);
         card.add(rowTop, BorderLayout.NORTH);
 
-        // Fila 2: Barra de progreso individual de ESTA meta
+        // Fila 2: Barra de progreso individual de ESTA meta (100% independiente de las demás)
         BankingTheme.SleekProgressBar bar = new BankingTheme.SleekProgressBar();
         bar.setProgress((int) Math.round(g.progressPct()), completed ? BankingTheme.EMERALD : BankingTheme.ACCENT);
         card.add(bar, BorderLayout.CENTER);
 
-        // Fila 3: Monto cubierto / Objetivo + Cuánto falta
+        // Fila 3: Monto asignado a esta meta / Objetivo + Cuánto falta
         JPanel rowBot = new JPanel(new BorderLayout(8, 0));
         rowBot.setOpaque(false);
         JLabel lblProgress = BankingTheme.mutedLabel(
-                Money.formatUsd(g.effectiveSavedCents()) + " de " + Money.formatUsd(g.targetCents())
+                "Asignado: " + Money.formatUsd(g.allocatedCents()) + " de " + Money.formatUsd(g.targetCents())
         );
         JLabel lblRemain = BankingTheme.mutedLabel(
                 completed ? "¡Meta alcanzada!" : "Faltan " + Money.formatUsd(g.remainingCents())

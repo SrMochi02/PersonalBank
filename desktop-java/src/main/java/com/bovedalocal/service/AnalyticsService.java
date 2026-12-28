@@ -3,6 +3,7 @@ package com.bovedalocal.service;
 import com.bovedalocal.db.Database;
 import com.bovedalocal.model.Ids;
 import com.bovedalocal.model.Models.*;
+import static com.bovedalocal.model.Models.*;
 import com.bovedalocal.model.PayCycle;
 
 import java.sql.*;
@@ -420,5 +421,276 @@ public final class AnalyticsService {
             return histSal;
         }
         return Math.round(prof.monthlySalaryCents() * (14.0 / 30.0));
+    }
+
+    /**
+     * Calcula el AHORRO REAL depositado en Metas (savings_movements) y transferencias directas a Ahorros
+     * dentro de un rango de fechas, evitando doble conteo y evitando confundir dinero sin gastar con ahorro.
+     */
+    public long computeRealSavedInRange(LocalDate start, LocalDate end) {
+        long net = 0L;
+        String sIso = start.toString();
+        String eIso = end.toString() + "T23:59:59Z";
+        try (Connection conn = db.open()) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT move_type, amount_cents FROM savings_movements " +
+                            "WHERE deleted_at IS NULL AND occurred_at >= ? AND occurred_at <= ?")) {
+                ps.setString(1, sIso);
+                ps.setString(2, eIso);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long amt = rs.getLong("amount_cents");
+                        if ("deposit".equals(rs.getString("move_type"))) net += amt;
+                        else net -= amt;
+                    }
+                }
+            }
+            // Sumar transferencias manuales directas a la cuenta de Ahorros que NO provengan de VaultService
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT account_id, target_account_id, total_cents, audit_note FROM transactions " +
+                            "WHERE deleted_at IS NULL AND tx_type='transfer' AND occurred_at >= ? AND occurred_at <= ? " +
+                            "AND (account_id=? OR target_account_id=?)")) {
+                ps.setString(1, sIso);
+                ps.setString(2, eIso);
+                ps.setString(3, ACC_SAVINGS_ID);
+                ps.setString(4, ACC_SAVINGS_ID);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String note = rs.getString("audit_note");
+                        if (note != null && (note.contains("Metas") || note.contains("Bóveda"))) continue;
+                        long amt = rs.getLong("total_cents");
+                        if (ACC_SAVINGS_ID.equals(rs.getString("target_account_id"))) net += amt;
+                        else if (ACC_SAVINGS_ID.equals(rs.getString("account_id"))) net -= amt;
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Error calculando ahorro real", e);
+        }
+        return Math.max(0L, net);
+    }
+
+    /**
+     * Proyección realista de ahorro mensual basada exclusivamente en lo que realmente apartas en Metas/Ahorros
+     * (por ejemplo, si metes $30 en una quincena -> proyección realista $60/mes, NO $350 inflados).
+     */
+    public RealSavingsMetrics getRealSavingsMetrics(LocalDate refDate) {
+        LocalDate target = refDate != null ? refDate : LocalDate.now();
+        PayCycle cycle = ledger.getActiveCycle(target);
+        YearMonth ym = YearMonth.from(target);
+
+        long savedCycle = computeRealSavedInRange(cycle.startDate(), cycle.endDate());
+        long savedMonth = computeRealSavedInRange(ym.atDay(1), ym.atEndOfMonth());
+
+        String ctype = cycle.cycleType().toLowerCase(Locale.ROOT);
+        long projFromCycle = switch (ctype) {
+            case "quincenal" -> savedCycle * 2L;
+            case "catorcenal" -> Math.round(savedCycle * (30.0 / 14.0));
+            default -> savedCycle;
+        };
+        long realisticMonth = Math.max(savedMonth, projFromCycle);
+        return new RealSavingsMetrics(savedCycle, savedMonth, realisticMonth);
+    }
+
+    /**
+     * Análisis determinista completo (SIN IA) disponible en cualquier momento (recomendado al fin de quincena o mes).
+     * Analiza TODOS los gastos reales del periodo y genera un plan concreto de qué recortar y cuánto extra ahorrarías.
+     */
+    public SavingsDiagnosis runSavingsDiagnosis(String scope, LocalDate refDate) {
+        LocalDate target = refDate != null ? refDate : LocalDate.now();
+        String effScope = (scope == null || scope.isBlank()) ? "cycle" : scope.toLowerCase(Locale.ROOT);
+        PayCycle activeCycle = ledger.getActiveCycle(target);
+        RealSavingsMetrics realMetrics = getRealSavingsMetrics(target);
+
+        LocalDate start;
+        LocalDate end;
+        long incomeCents;
+        String label;
+        String budgetPeriod;
+        List<LocalDate[]> hist = new ArrayList<>();
+
+        if ("monthly".equals(effScope)) {
+            PeriodReport mr = getMonthlyReport(target);
+            start = LocalDate.parse(mr.startDate());
+            end = LocalDate.parse(mr.endDate());
+            incomeCents = mr.totalIncomeCents();
+            label = "Este Mes (" + mr.startDate() + " a " + mr.endDate() + ")";
+            budgetPeriod = "monthly";
+            YearMonth ym = YearMonth.from(target);
+            for (int i = 1; i <= 3; i++) {
+                YearMonth prev = ym.minusMonths(i);
+                hist.add(new LocalDate[]{prev.atDay(1), prev.atEndOfMonth()});
+            }
+        } else if ("all".equals(effScope)) {
+            start = LocalDate.of(2020, 1, 1);
+            end = target.plusDays(1);
+            CycleSummary cy = getCycleSummary(target);
+            PeriodReport mr = getMonthlyReport(target);
+            incomeCents = Math.max(mr.totalIncomeCents(), cy.totalIncomeCents());
+            label = "Todo tu historial registrado";
+            budgetPeriod = "monthly";
+        } else {
+            CycleSummary cy = getCycleSummary(target);
+            start = activeCycle.startDate();
+            end = activeCycle.endDate();
+            incomeCents = cy.totalIncomeCents();
+            label = "Ciclo " + activeCycle.cycleType() + " (" + activeCycle.label() + ")";
+            budgetPeriod = "cycle";
+            hist.add(new LocalDate[]{start.minusDays(activeCycle.totalDays()), start.minusDays(1)});
+        }
+
+        PeriodReport baseRep = buildReport(effScope, start, end, incomeCents, budgetPeriod, hist, target);
+        long realSavedPeriod = computeRealSavedInRange(start, end);
+
+        // Construir recomendaciones deterministas a partir de TODOS los gastos del periodo (aunque no haya presupuestos)
+        List<TransactionRecord> txs = ledger.listTransactionsInRange(start, end);
+        record ItemBucket(String name, String category, int occ, long totalCents, boolean explicitAnt, long maxSingle) {}
+        Map<String, ItemBucket> itemBuckets = new HashMap<>();
+        List<TransactionRecord> expensesOnly = new ArrayList<>();
+
+        for (TransactionRecord t : txs) {
+            if (!"expense".equals(t.txType())) continue;
+            expensesOnly.add(t);
+            String cat = (t.category() == null || t.category().isBlank()) ? "Otros" : t.category();
+            if (t.items() != null && !t.items().isEmpty()) {
+                for (TxItem it : t.items()) {
+                    String pName = (it.productName() == null || it.productName().isBlank()) ? cat : it.productName().trim();
+                    String icat = (it.category() == null || it.category().isBlank()) ? cat : it.category();
+                    String key = pName.toLowerCase(Locale.ROOT) + "::" + icat.toLowerCase(Locale.ROOT);
+                    ItemBucket prev = itemBuckets.get(key);
+                    itemBuckets.put(key, prev == null
+                            ? new ItemBucket(pName, icat, 1, it.subtotalCents(), it.isAntExpense(), it.subtotalCents())
+                            : new ItemBucket(prev.name(), prev.category(), prev.occ() + 1, prev.totalCents() + it.subtotalCents(),
+                                    prev.explicitAnt() || it.isAntExpense(), Math.max(prev.maxSingle(), it.subtotalCents())));
+                }
+            } else {
+                String pName = (t.description() == null || t.description().isBlank()) ? cat : t.description().trim();
+                String key = pName.toLowerCase(Locale.ROOT) + "::" + cat.toLowerCase(Locale.ROOT);
+                ItemBucket prev = itemBuckets.get(key);
+                itemBuckets.put(key, prev == null
+                        ? new ItemBucket(pName, cat, 1, t.totalCents(), t.isAntExpense(), t.totalCents())
+                        : new ItemBucket(prev.name(), prev.category(), prev.occ() + 1, prev.totalCents() + t.totalCents(),
+                                prev.explicitAnt() || t.isAntExpense(), Math.max(prev.maxSingle(), t.totalCents())));
+            }
+        }
+
+        Set<String> discretionaryCats = Set.of("Café y Snacks", "Entretenimiento", "Ropa", "Otros");
+        Set<String> exceededCats = new HashSet<>();
+        baseRep.exceededCategories().forEach(c -> exceededCats.add(c.category()));
+
+        List<CutCandidate> richCuts = new ArrayList<>();
+        Set<String> coveredCats = new HashSet<>();
+
+        // 1. Gastos hormiga explícitos o compras pequeñas repetidas (<= $10 y >= 2 veces)
+        for (ItemBucket b : itemBuckets.values()) {
+            long avgUnit = b.totalCents() / Math.max(1, b.occ());
+            boolean smallRepeated = b.occ() >= 2 && avgUnit <= 1000L; // <= $10 repetido
+            boolean inDiscretionary = discretionaryCats.contains(b.category());
+            boolean inExceeded = exceededCats.contains(b.category());
+            boolean largeNonEssential = incomeCents > 0 && b.totalCents() >= Math.round(incomeCents * 0.12) && inDiscretionary;
+
+            if (!b.explicitAnt() && !smallRepeated && !inExceeded && !largeNonEssential) continue;
+
+            List<String> reasons = new ArrayList<>();
+            int prio = 0;
+            double cutFactor = 0.25;
+            if (b.explicitAnt()) {
+                reasons.add("Gasto hormiga (" + b.occ() + "x)");
+                prio += 4;
+                cutFactor = 0.50;
+            } else if (smallRepeated) {
+                reasons.add("Fuga repetida (" + b.occ() + " compras pequeñas)");
+                prio += 3;
+                cutFactor = 0.45;
+            }
+            if (inExceeded) {
+                reasons.add("Categoría excedida");
+                prio += 2;
+                cutFactor = Math.max(cutFactor, 0.35);
+            }
+            if (inDiscretionary) {
+                reasons.add("Consumo recortable");
+                prio += 1;
+                cutFactor = Math.max(cutFactor, 0.30);
+            }
+            long sug = Math.max(100L, Math.round(b.totalCents() * cutFactor));
+            if (sug > b.totalCents()) sug = b.totalCents();
+            richCuts.add(new CutCandidate(b.name(), b.category(), b.occ(), b.totalCents(),
+                    b.explicitAnt() || smallRepeated, prio, String.join(" · ", reasons), sug));
+            coveredCats.add(b.category());
+        }
+
+        // 2. Categorías con alto peso sobre tu ingreso que aún no tenían ítems específicos sugeridos
+        for (CategoryStatus st : baseRep.categoryBreakdown()) {
+            if (st.spentCents() <= 0) continue;
+            double sharePct = incomeCents > 0 ? (st.spentCents() * 100.0) / incomeCents : 0.0;
+            boolean isDisc = discretionaryCats.contains(st.category());
+            if ((isDisc && st.spentCents() >= 500L && !coveredCats.contains(st.category()))
+                    || (!isDisc && sharePct >= 22.0 && !coveredCats.contains(st.category()))) {
+                double cutRate = isDisc ? 0.30 : 0.15;
+                long sug = Math.round(st.spentCents() * cutRate);
+                String reason = String.format(Locale.US, "Consume %.1f%% de tus ingresos (reducir %d%%)", sharePct, (int) (cutRate * 100));
+                richCuts.add(new CutCandidate("Total " + st.category(), st.category(), st.itemCount(),
+                        st.spentCents(), false, isDisc ? 2 : 1, reason, sug));
+            }
+        }
+
+        // 3. Si el usuario tiene gastos pero ninguno entró en reglas anteriores, destacar el gasto más alto para revisión
+        if (richCuts.isEmpty() && !expensesOnly.isEmpty()) {
+            expensesOnly.sort(Comparator.comparingLong(TransactionRecord::totalCents).reversed());
+            for (int i = 0; i < Math.min(3, expensesOnly.size()); i++) {
+                TransactionRecord t = expensesOnly.get(i);
+                String name = t.description().isBlank() ? t.category() : t.description();
+                long sug = Math.round(t.totalCents() * 0.20);
+                richCuts.add(new CutCandidate(name, t.category(), 1, t.totalCents(),
+                        t.isAntExpense(), 1, "Mayor gasto del periodo (evaluar reducir 20%)", sug));
+            }
+        }
+
+        richCuts.sort(Comparator.comparingInt(CutCandidate::priorityScore).reversed()
+                .thenComparing(Comparator.comparingLong(CutCandidate::suggestedSavingCents).reversed()));
+        if (richCuts.size() > 12) richCuts = richCuts.subList(0, 12);
+
+        long extraPotential = richCuts.stream().mapToLong(CutCandidate::suggestedSavingCents).sum();
+        long monthlyExtra = "cycle".equals(effScope)
+                ? ("quincenal".equals(activeCycle.cycleType()) ? extraPotential * 2L
+                    : ("catorcenal".equals(activeCycle.cycleType()) ? Math.round(extraPotential * (30.0 / 14.0)) : extraPotential))
+                : extraPotential;
+        long projectedWithCuts = realMetrics.realisticMonthlyProjectionCents() + monthlyExtra;
+
+        int remDays = activeCycle.remainingDays(target);
+        String timingAdvice = remDays <= 3
+                ? "¡Buen momento! Faltan " + remDays + " días para cerrar tu " + activeCycle.cycleType() + " — ideal para analizar tus gastos."
+                : "Puedes ejecutar este análisis cuando quieras · Recomendado al cierre de tu quincena o fin de mes (faltan " + remDays + "d).";
+
+        List<String> tips = new ArrayList<>();
+        if (expensesOnly.isEmpty()) {
+            tips.add("Aún no tienes gastos registrados en este periodo. Registra tus compras del día a día para generar recomendaciones.");
+        } else {
+            if (baseRep.antExpensesCents() > 0) {
+                tips.add("Tus gastos hormiga suman " + com.bovedalocal.model.Money.formatUsd(baseRep.antExpensesCents())
+                        + ". Recortarlos a la mitad libera +" + com.bovedalocal.model.Money.formatUsd(baseRep.antExpensesCents() / 2L) + ".");
+            }
+            if (!richCuts.isEmpty()) {
+                CutCandidate top = richCuts.get(0);
+                tips.add("Mayor oportunidad de ahorro: «" + top.productName() + "» (" + top.category() + ") — podrías rescatar +"
+                        + com.bovedalocal.model.Money.formatUsd(top.suggestedSavingCents()) + ".");
+            }
+            if (realMetrics.realisticMonthlyProjectionCents() > 0) {
+                tips.add("Hoy estás ahorrando aprox. " + com.bovedalocal.model.Money.formatUsd(realMetrics.realisticMonthlyProjectionCents())
+                        + "/mes en Metas. Con estos recortes podrías subir a " + com.bovedalocal.model.Money.formatUsd(projectedWithCuts) + "/mes.");
+            } else {
+                tips.add("Aún no has depositado ahorro en Metas este mes. Recortando estos rubros podrías empezar ahorrando +"
+                        + com.bovedalocal.model.Money.formatUsd(monthlyExtra) + "/mes.");
+            }
+        }
+
+        return new SavingsDiagnosis(
+                effScope, label, start.toString(), end.toString(),
+                incomeCents, baseRep.totalExpensesCents(), baseRep.antExpensesCents(),
+                realSavedPeriod, realMetrics.realisticMonthlyProjectionCents(),
+                extraPotential, projectedWithCuts, timingAdvice,
+                baseRep.categoryBreakdown(), baseRep.top3OverBudget(), richCuts, tips
+        );
     }
 }

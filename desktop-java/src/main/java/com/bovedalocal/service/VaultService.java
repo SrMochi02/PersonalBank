@@ -387,17 +387,61 @@ public final class VaultService {
     }
 
     public void deleteMovement(String moveId) {
-        try (Connection conn = db.open();
-             PreparedStatement ps = conn.prepareStatement(
-                     "UPDATE savings_movements SET deleted_at=?, updated_hlc=?, device_id=? WHERE id=? AND deleted_at IS NULL")) {
-            ps.setString(1, Ids.nowIso());
-            ps.setString(2, Ids.nextHlc(deviceId));
-            ps.setString(3, deviceId);
-            ps.setString(4, moveId);
-            ps.executeUpdate();
+        try (Connection conn = db.open()) {
+            conn.setAutoCommit(false);
+            try {
+                String potId = null, goalId = null, moveType = null;
+                long amt = 0;
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT pot_id, goal_id, move_type, amount_cents FROM savings_movements WHERE id=? AND deleted_at IS NULL")) {
+                    ps.setString(1, moveId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            potId = rs.getString("pot_id");
+                            goalId = rs.getString("goal_id");
+                            moveType = rs.getString("move_type");
+                            amt = rs.getLong("amount_cents");
+                        }
+                    }
+                }
+                if (potId != null) {
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "UPDATE savings_movements SET deleted_at=?, updated_hlc=?, device_id=? WHERE id=? AND deleted_at IS NULL")) {
+                        ps.setString(1, Ids.nowIso());
+                        ps.setString(2, Ids.nextHlc(deviceId));
+                        ps.setString(3, deviceId);
+                        ps.setString(4, moveId);
+                        ps.executeUpdate();
+                    }
+                    // Revertir el avance en la meta si ese movimiento iba dirigido a una meta
+                    if (goalId != null && !goalId.isBlank() && amt > 0) {
+                        long reverseDelta = "deposit".equals(moveType) ? -amt : amt;
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "UPDATE savings_goals SET allocated_cents = MAX(0, allocated_cents + ?), updated_hlc=?, device_id=? " +
+                                        "WHERE id=? AND deleted_at IS NULL")) {
+                            ps.setLong(1, reverseDelta);
+                            ps.setString(2, Ids.nextHlc(deviceId));
+                            ps.setString(3, deviceId);
+                            ps.setString(4, goalId);
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+                conn.commit();
+            } catch (Exception ex) {
+                conn.rollback();
+                throw ex;
+            }
         } catch (SQLException e) {
             throw new RuntimeException("Error eliminando movimiento de bóveda", e);
         }
+    }
+
+    /** Asigna saldo libre ya guardado en la cuenta hacia una meta específica sin crear un nuevo depósito. */
+    public SavingsGoal allocateFreeBalanceToGoal(String goalId, long amountCents) {
+        if (amountCents <= 0) throw new IllegalArgumentException("El monto a asignar debe ser mayor que cero");
+        SavingsGoal cur = getGoal(goalId);
+        return updateGoal(cur.id(), cur.name(), cur.targetCents(), cur.allocatedCents() + amountCents, cur.note());
     }
 
     public SavingsPot getPot(String potId) {
@@ -511,7 +555,6 @@ public final class VaultService {
             long allocatedSum = 0;
             for (Object[] rg : rawGoals) allocatedSum += (Long) rg[4];
             long unassigned = curBal - allocatedSum;
-            long sharedPool = Math.max(0L, unassigned);
 
             List<SavingsGoal> goals = new ArrayList<>();
             long goalsTargetSum = 0;
@@ -521,11 +564,11 @@ public final class VaultService {
                 long tgt = (Long) rg[3];
                 long alloc = (Long) rg[4];
                 String gnote = (String) rg[5];
-                long effSaved = alloc > 0 ? alloc : sharedPool;
+                // Cada meta refleja ESTRICTAMENTE el dinero asignado a esa meta (sin afectar otras metas)
                 double gPct = tgt > 0
-                        ? Math.min(100.0, Math.round((effSaved * 1000.0) / tgt) / 10.0)
-                        : (effSaved > 0 ? 100.0 : 0.0);
-                goals.add(new SavingsGoal(gid, id, gname, tgt, alloc, effSaved, gnote, gPct));
+                        ? Math.min(100.0, Math.round((alloc * 1000.0) / tgt) / 10.0)
+                        : (alloc > 0 ? 100.0 : 0.0);
+                goals.add(new SavingsGoal(gid, id, gname, tgt, alloc, alloc, gnote, gPct));
                 goalsTargetSum += tgt;
             }
 

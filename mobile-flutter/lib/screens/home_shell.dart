@@ -47,6 +47,7 @@ class _HomeShellState extends State<HomeShell> {
   int _pendingSync = 0;
   int _ledgerSegment = 0; // 0 = Todos, 1 = Hormiga
   int _prodSegment = 0; // 0 = Mis Productos, 1 = Comparador
+  int _analyticsSegment = 0; // 0 = Ciclo, 1 = Mes, 2 = Todo
   String _prodSearch = '';
   String _userName = '';
   Map<String, Object?>? _profile;
@@ -576,7 +577,7 @@ class _HomeShellState extends State<HomeShell> {
                   children: List.generate(recent.length, (i) {
                     return Column(
                       children: [
-                        _txRow(recent[i]),
+                        _txRow(recent[i], allowEditDelete: true),
                         if (i < recent.length - 1)
                           const Divider(indent: 62, height: 1),
                       ],
@@ -765,11 +766,9 @@ class _HomeShellState extends State<HomeShell> {
                             ...potGoals.asMap().entries.map((entry) {
                               final g = Map<String, dynamic>.from(entry.value as Map);
                               final gAlloc = ((g['allocated_cents'] as num?) ?? 0).toInt();
-                              final gEff = ((g['effective_saved_cents'] as num?) ?? gAlloc).toInt();
                               final gTarget = ((g['target_cents'] as num?) ?? 0).toInt();
-                              final gRem = ((g['remaining_cents'] as num?) ?? (gTarget > gEff ? gTarget - gEff : 0)).toInt();
-                              final gDedicated = (g['is_dedicated'] as bool?) ?? (gAlloc > 0);
-                              final gPctDouble = ((g['progress_pct'] as num?) ?? (gTarget > 0 ? (gEff * 100.0) / gTarget : 0.0)).toDouble().clamp(0.0, 100.0);
+                              final gRem = ((g['remaining_cents'] as num?) ?? (gTarget > gAlloc ? gTarget - gAlloc : 0)).toInt();
+                              final gPctDouble = ((g['progress_pct'] as num?) ?? (gTarget > 0 ? (gAlloc * 100.0) / gTarget : 0.0)).toDouble().clamp(0.0, 100.0);
                               final gPct = (gPctDouble / 100.0).clamp(0.0, 1.0);
                               final gDone = gPctDouble >= 100.0;
                               final gPctLabel = gDone
@@ -803,7 +802,26 @@ class _HomeShellState extends State<HomeShell> {
                                                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: _Ios.ink),
                                                 ),
                                               ),
-                                              const SizedBox(width: 8),
+                                              const SizedBox(width: 6),
+                                              GestureDetector(
+                                                onTap: () => _showVaultMoveSheet(
+                                                  'deposit',
+                                                  preselectPotId: p['id'] as String,
+                                                  preselectGoalId: g['id'] as String,
+                                                ),
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                  decoration: BoxDecoration(
+                                                    color: _Ios.greenSoft,
+                                                    borderRadius: BorderRadius.circular(9),
+                                                  ),
+                                                  child: const Text(
+                                                    '+ Ahorrar',
+                                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.green),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                                 decoration: BoxDecoration(
@@ -837,7 +855,7 @@ class _HomeShellState extends State<HomeShell> {
                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                             children: [
                                               Text(
-                                                '${Money.formatUsd(gEff)} / ${Money.formatUsd(gTarget)} · ${gDedicated ? "Apartado" : "Saldo cuenta"}',
+                                                'Asignado: ${Money.formatUsd(gAlloc)} / ${Money.formatUsd(gTarget)}',
                                                 style: const TextStyle(fontSize: 11, color: _Ios.muted),
                                               ),
                                               Text(
@@ -1083,7 +1101,7 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Future<void> _showVaultMoveSheet(String moveType, {String? preselectPotId}) async {
+  Future<void> _showVaultMoveSheet(String moveType, {String? preselectPotId, String? preselectGoalId}) async {
     final pots = (_vault['pots'] as List?) ?? [];
     if (pots.isEmpty) return;
     final accs = ((_balances['accounts'] as List?) ?? [])
@@ -1091,7 +1109,7 @@ class _HomeShellState extends State<HomeShell> {
         .toList();
     final isDep = moveType == 'deposit';
     var potId = preselectPotId ?? (pots.first['id'] as String);
-    var goalId = '';
+    var goalId = preselectGoalId ?? '';
     var srcId = ''; // '' = Otra cuenta / Externo
     final amt = TextEditingController();
     final note = TextEditingController(text: isDep ? 'Ahorro del mes' : 'Retiro de ahorro');
@@ -1131,7 +1149,7 @@ class _HomeShellState extends State<HomeShell> {
                         )),
                   ],
                   onChanged: (v) => setS(() => goalId = v ?? ''),
-                  decoration: const InputDecoration(labelText: 'Aplicar a meta (opcional)'),
+                  decoration: InputDecoration(labelText: isDep ? '¿A qué meta va este ahorro?' : '¿De qué meta sale?'),
                 ),
               ],
               const SizedBox(height: 10),
@@ -1249,51 +1267,187 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  // ======================= 3. ANÁLISIS DETERMINISTA =======================
+  // ======================= 3. ANÁLISIS DETERMINISTA (RECORTES Y AHORRO REAL) =======================
   Widget _buildAnalytics() {
     final top3 = (_analytics['top3_over_budget'] as List?) ?? [];
-    final projSav = (_analytics['month_projected_savings_cents'] as int?) ?? 0;
-    final mIncome = (_analytics['month_income_cents'] as int?) ?? 0;
-    final mExp = (_analytics['month_expenses_cents'] as int?) ?? 0;
-    final mAnt = (_analytics['month_ant_cents'] as int?) ?? 0;
+    final timingAdvice = (_analytics['timing_advice'] as String?) ??
+        'Puedes correr este análisis cuando quieras · Recomendado al cierre de quincena o fin de mes.';
+    final diagKey = _analyticsSegment == 0
+        ? 'diagnosis_cycle'
+        : (_analyticsSegment == 1 ? 'diagnosis_monthly' : 'diagnosis_all');
+    final diag = (_analytics[diagKey] as Map<String, dynamic>?) ?? {};
+
+    final dIncome = ((diag['income_cents'] as num?) ?? ((_analytics['month_income_cents'] as num?) ?? 0)).toInt();
+    final dSpent = ((diag['spent_cents'] as num?) ?? ((_analytics['month_expenses_cents'] as num?) ?? 0)).toInt();
+    final dAnt = ((diag['ant_cents'] as num?) ?? ((_analytics['month_ant_cents'] as num?) ?? 0)).toInt();
+    final dRealSaved = ((diag['real_saved_cents'] as num?) ?? ((_analytics['real_saved_month_cents'] as num?) ?? 0)).toInt();
+    final dRealisticMonthly = ((diag['realistic_monthly_savings_cents'] as num?) ?? ((_analytics['month_projected_savings_cents'] as num?) ?? 0)).toInt();
+    final dExtraPot = ((diag['extra_savings_potential_cents'] as num?) ?? 0).toInt();
+    final dWithCuts = ((diag['projected_monthly_with_cuts_cents'] as num?) ?? (dRealisticMonthly + dExtraPot)).toInt();
+    final cuts = (diag['cuts'] as List?) ?? [];
+    final cats = (diag['categories'] as List?) ?? [];
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
+        // Selector de periodo + botón ejecutar análisis en cualquier momento
+        SizedBox(
+          width: double.infinity,
+          child: CupertinoSlidingSegmentedControl<int>(
+            groupValue: _analyticsSegment,
+            backgroundColor: const Color(0xFFE5E5EA),
+            children: const {
+              0: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Ciclo actual', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+              1: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Este Mes', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+              2: Padding(padding: EdgeInsets.symmetric(vertical: 7), child: Text('Todo', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+            },
+            onValueChanged: (v) {
+              if (v != null) setState(() => _analyticsSegment = v);
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
         _iosCard(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('PROYECCIÓN MENSUAL · SIN IA',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('AHORRO REAL · SIN IA',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
+                  GestureDetector(
+                    onTap: () async {
+                      await _reload();
+                      _toast('Análisis actualizado con todos tus gastos');
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(color: _Ios.blueSoft, borderRadius: BorderRadius.circular(10)),
+                      child: const Text('Analizar ahora', style: TextStyle(color: _Ios.blue, fontWeight: FontWeight.w700, fontSize: 11.5)),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               Text(
-                Money.formatUsd(projSav),
+                Money.formatUsd(dRealSaved),
                 style: TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -1,
-                  color: projSav >= 0 ? _Ios.green : _Ios.red,
+                  color: dRealSaved > 0 ? _Ios.green : _Ios.ink,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const Text('Ahorro neto proyectado al cierre del mes', style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
-              const SizedBox(height: 16),
-              const Divider(),
+              Text(
+                dRealisticMonthly > 0
+                    ? 'Ahorro real apartado en Metas · Ritmo mensual: ~${Money.formatUsd(dRealisticMonthly)}/mes'
+                    : 'Aún sin aportes a Metas en este periodo (solo cuenta ahorro real)',
+                style: const TextStyle(color: _Ios.muted, fontSize: 12),
+              ),
+              if (dExtraPot > 0) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(color: _Ios.greenSoft, borderRadius: BorderRadius.circular(12)),
+                  child: Row(
+                    children: [
+                      const Icon(CupertinoIcons.sparkles, color: _Ios.green, size: 19),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          'Recortando los gastos de abajo puedes ahorrar +${Money.formatUsd(dExtraPot)} extra (subirías a ~${Money.formatUsd(dWithCuts)}/mes).',
+                          style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w600, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
+              const Divider(),
+              const SizedBox(height: 12),
               Row(
                 children: [
-                  Expanded(child: _miniStat('Ingresos Mes', Money.formatUsd(mIncome), _Ios.green)),
+                  Expanded(child: _miniStat('Ingresos', Money.formatUsd(dIncome), _Ios.green)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
-                  Expanded(child: _miniStat('Gastado Mes', Money.formatUsd(mExp), _Ios.ink)),
+                  Expanded(child: _miniStat('Gastado', Money.formatUsd(dSpent), _Ios.ink)),
                   Container(width: 0.7, height: 30, color: _Ios.border),
-                  Expanded(child: _miniStat('Hormiga', Money.formatUsd(mAnt), _Ios.amber)),
+                  Expanded(child: _miniStat('Hormiga', Money.formatUsd(dAnt), _Ios.amber)),
                 ],
               ),
+              const SizedBox(height: 10),
+              Text(timingAdvice, style: const TextStyle(color: _Ios.subtle, fontSize: 11.5)),
             ],
           ),
         ),
+        const SizedBox(height: 18),
+
+        _sectionHeader('EN QUÉ PUEDES DEJAR DE CONSUMIR'),
+        const SizedBox(height: 8),
+        _iosCard(
+          padding: EdgeInsets.zero,
+          child: cuts.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('Registra tus gastos del periodo para ver recomendaciones concretas de recorte y ahorro.',
+                      style: TextStyle(color: _Ios.muted, fontSize: 13)),
+                )
+              : Column(
+                  children: List.generate(cuts.length, (i) {
+                    final c = cuts[i];
+                    return Column(
+                      children: [
+                        ListTile(
+                          leading: _iconBadge(CupertinoIcons.scissors, _Ios.amber, _Ios.amberSoft),
+                          title: Text('${c['name']} (${c['category']})',
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                          subtitle: Text(
+                            'Gastaste ${Money.formatUsd(((c['total_cents'] as num?) ?? 0).toInt())} · ${c['reason']}',
+                            style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                          ),
+                          trailing: Text(
+                            '+${Money.formatUsd(((c['suggested_saving_cents'] as num?) ?? 0).toInt())}',
+                            style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w700, fontSize: 14),
+                          ),
+                        ),
+                        if (i < cuts.length - 1) const Divider(indent: 62, height: 1),
+                      ],
+                    );
+                  }),
+                ),
+        ),
+
+        if (cats.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          _sectionHeader('EN QUÉ SE FUE TU DINERO'),
+          const SizedBox(height: 8),
+          _iosCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: List.generate(cats.length, (i) {
+                final c = cats[i];
+                return Column(
+                  children: [
+                    ListTile(
+                      dense: true,
+                      title: Text(c['category'] as String, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                      subtitle: Text('${c['share_pct']}% de tus ingresos', style: const TextStyle(color: _Ios.subtle, fontSize: 12)),
+                      trailing: Text(
+                        Money.formatUsd(((c['spent_cents'] as num?) ?? 0).toInt()),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: _Ios.ink),
+                      ),
+                    ),
+                    if (i < cats.length - 1) const Divider(indent: 16, height: 1),
+                  ],
+                );
+              }),
+            ),
+          ),
+        ],
+
         const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2259,35 +2413,95 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _showEditTxSheet(Map<String, Object?> tx) async {
     final amt = TextEditingController(text: Money.formatPlain((tx['total_cents'] as num).toInt()));
     final desc = TextEditingController(text: (tx['description'] as String?) ?? '');
+    final subcat = TextEditingController(text: (tx['subcategory'] as String?) ?? '');
+    final note = TextEditingController(text: (tx['audit_note'] as String?) ?? '');
+    final rawOcc = (tx['occurred_at'] as String?) ?? Ids.todayIso();
+    var dateStr = rawOcc.length >= 10 ? rawOcc.substring(0, 10) : Ids.todayIso();
     final accs = (_balances['accounts'] as List?) ?? [];
+    var txType = (tx['tx_type'] as String?) ?? 'expense';
     var accId = tx['account_id'] as String;
-    var cat = (tx['category'] as String?) ?? BovedaConst.categories.first;
-    var isAnt = (tx['is_ant_expense'] as num).toInt() == 1;
+    var tgtId = (tx['target_account_id'] as String?) ?? (accs.length > 1 ? accs[1]['id'] as String : accId);
+    final rawCat = ((tx['category'] as String?) ?? BovedaConst.categories.first).trim();
+    final catOptions = BovedaConst.categories.contains(rawCat) ? BovedaConst.categories : [rawCat, ...BovedaConst.categories];
+    var cat = rawCat.isEmpty ? BovedaConst.categories.first : rawCat;
+    var isAnt = ((tx['is_ant_expense'] as num?) ?? 0).toInt() == 1;
 
     await _showIosSheet(
       StatefulBuilder(
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Corregir Movimiento', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const Text('Editar Movimiento Completo', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const Text('Corrige categoría, monto, tipo, cuenta, fecha o nota.', style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: ['expense', 'income', 'bonus', 'transfer'].contains(txType) ? txType : 'expense',
+              items: const [
+                DropdownMenuItem(value: 'expense', child: Text('Gasto')),
+                DropdownMenuItem(value: 'income', child: Text('Ingreso')),
+                DropdownMenuItem(value: 'bonus', child: Text('Bono / Extra')),
+                DropdownMenuItem(value: 'transfer', child: Text('Transferencia / Retiro')),
+              ],
+              onChanged: (v) => setS(() => txType = v ?? txType),
+              decoration: const InputDecoration(labelText: 'Tipo de movimiento'),
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: amt,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-              decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})'),
+              decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
-            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Concepto')),
+            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Concepto / Descripción')),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: catOptions.contains(cat) ? cat : catOptions.first,
+              items: catOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              onChanged: (v) => setS(() => cat = v ?? cat),
+              decoration: const InputDecoration(labelText: 'Categoría'),
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: subcat, decoration: const InputDecoration(labelText: 'Subcategoría (opcional)')),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: accs.any((a) => a['id'] == accId) ? accId : null,
               items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
               onChanged: (v) => setS(() => accId = v ?? accId),
-              decoration: const InputDecoration(labelText: 'Cuenta'),
+              decoration: const InputDecoration(labelText: 'Cuenta Origen'),
+            ),
+            if (txType == 'transfer') ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: accs.any((a) => a['id'] == tgtId) ? tgtId : null,
+                items: accs.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text('${a['name']} (${a['account_type']})'))).toList(),
+                onChanged: (v) => setS(() => tgtId = v ?? tgtId),
+                decoration: const InputDecoration(labelText: 'Cuenta Destino'),
+              ),
+            ],
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final initD = DateTime.tryParse(dateStr) ?? DateTime.now();
+                final picked = await showDatePicker(
+                  context: ctx,
+                  initialDate: initD,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2035),
+                );
+                if (picked != null) {
+                  setS(() {
+                    dateStr = '${picked.year}-${picked.month.toString().padLeft(2, "0")}-${picked.day.toString().padLeft(2, "0")}';
+                  });
+                }
+              },
+              icon: const Icon(CupertinoIcons.calendar, size: 17),
+              label: Text('Fecha: $dateStr'),
             ),
             const SizedBox(height: 10),
-            if (tx['tx_type'] == 'expense')
+            TextField(controller: note, decoration: const InputDecoration(labelText: 'Nota opcional')),
+            const SizedBox(height: 10),
+            if (txType == 'expense')
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -2296,27 +2510,49 @@ class _HomeShellState extends State<HomeShell> {
                 ],
               ),
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () async {
-                  final c = Money.parseUsdToCents(amt.text);
-                  if (c <= 0) return;
-                  await widget.repo.updateTransaction(
-                    txId: tx['id'] as String,
-                    accountId: accId,
-                    targetAccountId: tx['target_account_id'] as String?,
-                    totalCents: c,
-                    category: cat,
-                    description: desc.text,
-                    isAntExpense: isAnt,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  _reload();
-                  _toast('Movimiento actualizado');
-                },
-                child: const Text('Guardar Corrección'),
-              ),
+            Row(
+              children: [
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(foregroundColor: _Ios.red),
+                  onPressed: () async {
+                    await widget.repo.deleteTransaction(tx['id'] as String);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _reload();
+                    _toast('Movimiento eliminado');
+                  },
+                  child: const Text('Borrar'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () async {
+                      final c = Money.parseUsdToCents(amt.text);
+                      if (c <= 0) return;
+                      if (txType == 'transfer' && accId == tgtId) {
+                        _toast('La cuenta destino debe ser distinta a la origen', error: true);
+                        return;
+                      }
+                      await widget.repo.updateTransaction(
+                        txId: tx['id'] as String,
+                        txType: txType,
+                        accountId: accId,
+                        targetAccountId: txType == 'transfer' ? tgtId : null,
+                        totalCents: c,
+                        category: cat,
+                        subcategory: subcat.text,
+                        description: desc.text,
+                        occurredAt: dateStr,
+                        isAntExpense: isAnt,
+                        auditNote: note.text,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      _reload();
+                      _toast('Movimiento actualizado');
+                    },
+                    child: const Text('Guardar Cambios'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

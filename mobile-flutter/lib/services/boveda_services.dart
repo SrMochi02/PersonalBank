@@ -462,26 +462,56 @@ class BovedaRepository {
 
   Future<void> updateTransaction({
     required String txId,
+    String? txType,
     required String accountId,
     String? targetAccountId,
     required int totalCents,
     required String category,
+    String? subcategory,
     required String description,
+    String? occurredAt,
     required bool isAntExpense,
+    String? auditNote,
   }) async {
     final db = await LocalDatabase.instance;
     final rows = await db.query('transactions', where: 'id = ?', whereArgs: [txId]);
     if (rows.isEmpty) return;
     final copy = Map<String, Object?>.from(rows.first);
+    final effType = (txType != null && txType.isNotEmpty) ? txType : ((copy['tx_type'] as String?) ?? 'expense');
+    copy['tx_type'] = effType;
     copy['account_id'] = accountId;
-    if (copy['tx_type'] == 'transfer') copy['target_account_id'] = targetAccountId;
+    copy['target_account_id'] = effType == 'transfer' ? targetAccountId : null;
     copy['total_cents'] = totalCents;
-    copy['category'] = category;
+    copy['category'] = category.trim().isEmpty ? 'Otros' : category.trim();
+    if (subcategory != null) copy['subcategory'] = subcategory.trim();
     copy['description'] = description.trim();
-    copy['is_ant_expense'] = (copy['tx_type'] == 'expense' && isAntExpense) ? 1 : 0;
+    if (occurredAt != null && occurredAt.trim().isNotEmpty) {
+      var occ = occurredAt.trim();
+      if (occ.length == 10) occ = '${occ}T12:00:00Z';
+      copy['occurred_at'] = occ;
+    }
+    if (auditNote != null) copy['audit_note'] = auditNote.trim();
+    copy['is_ant_expense'] = (effType == 'expense' && isAntExpense) ? 1 : 0;
     copy['updated_hlc'] = Ids.nextHlc(deviceId);
     copy['device_id'] = deviceId;
     await _putAndTrack(db, 'transactions', copy);
+
+    // Sincronizar ítems asociados para que el análisis refleje la nueva categoría y etiqueta
+    final itemRows = await db.query('transaction_items', where: 'transaction_id = ? AND deleted_at IS NULL', whereArgs: [txId]);
+    for (final it in itemRows) {
+      final ic = Map<String, Object?>.from(it);
+      ic['category'] = copy['category'];
+      if (subcategory != null) ic['subcategory'] = subcategory.trim();
+      ic['is_ant_expense'] = copy['is_ant_expense'];
+      if (itemRows.length == 1) {
+        ic['product_name'] = description.trim().isEmpty ? copy['category'] : description.trim();
+        ic['unit_price_cents'] = totalCents;
+        ic['subtotal_cents'] = totalCents;
+      }
+      ic['updated_hlc'] = Ids.nextHlc(deviceId);
+      ic['device_id'] = deviceId;
+      await _putAndTrack(db, 'transaction_items', ic);
+    }
   }
 
   Future<void> deleteTransaction(String txId) async {
@@ -592,9 +622,201 @@ class BovedaRepository {
             ? cycleBaseSal * 2
             : (cycleType == 'catorcenal' ? (cycleBaseSal * (30.0 / 14.0)).round() : cycleBaseSal));
     final monthIncome = monthlySalary + monthExtras;
-    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final dailyAvg = (monthExp / max(1, now.day)).round();
-    final projectedMonthSpend = monthExp + dailyAvg * max(0, daysInMonth - now.day);
+
+    // Ahorro REAL depositado en Metas + transferencias directas a Ahorros (evita proyecciones infladas de $300+)
+    final vaultMoves = await db.query('savings_movements', where: 'deleted_at IS NULL');
+    int realSavedCycle = 0, realSavedMonth = 0;
+    for (final vm in vaultMoves) {
+      final rawOcc = (vm['occurred_at'] as String?) ?? '';
+      final occ = rawOcc.length >= 10 ? rawOcc.substring(0, 10) : rawOcc;
+      final amt = ((vm['amount_cents'] as num?) ?? 0).toInt();
+      final delta = (vm['move_type'] == 'deposit') ? amt : -amt;
+      if (occ.compareTo(cycle.startIso) >= 0 && occ.compareTo(cycle.endIso) <= 0) realSavedCycle += delta;
+      if (occ.startsWith(monthPrefix)) realSavedMonth += delta;
+    }
+    for (final t in txs) {
+      if (t['tx_type'] != 'transfer') continue;
+      final note = (t['audit_note'] as String?) ?? '';
+      if (note.contains('Metas') || note.contains('Bóveda')) continue;
+      final rawOcc = (t['occurred_at'] as String?) ?? '';
+      final occ = rawOcc.length >= 10 ? rawOcc.substring(0, 10) : rawOcc;
+      final amt = ((t['total_cents'] as num?) ?? 0).toInt();
+      int delta = 0;
+      if (t['target_account_id'] == BovedaConst.accSavingsId) delta = amt;
+      if (t['account_id'] == BovedaConst.accSavingsId) delta = -amt;
+      if (delta != 0) {
+        if (occ.compareTo(cycle.startIso) >= 0 && occ.compareTo(cycle.endIso) <= 0) realSavedCycle += delta;
+        if (occ.startsWith(monthPrefix)) realSavedMonth += delta;
+      }
+    }
+    if (realSavedCycle < 0) realSavedCycle = 0;
+    if (realSavedMonth < 0) realSavedMonth = 0;
+
+    final projFromCycle = cycleType == 'quincenal'
+        ? realSavedCycle * 2
+        : (cycleType == 'catorcenal' ? (realSavedCycle * (30.0 / 14.0)).round() : realSavedCycle);
+    final realisticMonthlySavings = max(realSavedMonth, projFromCycle);
+
+    // Diagnóstico determinista de recortes (sin IA) sobre TODOS los gastos
+    Map<String, dynamic> buildDiagnosis(String scope) {
+      final discretionary = {'Café y Snacks', 'Entretenimiento', 'Ropa', 'Otros'};
+      final exceededNames = exceeded.map((e) => e['category'] as String).toSet();
+      final scopeTxs = txs.where((t) {
+        if (t['tx_type'] != 'expense') return false;
+        if (scope == 'all') return true;
+        final rawOcc = (t['occurred_at'] as String?) ?? '';
+        final occ = rawOcc.length >= 10 ? rawOcc.substring(0, 10) : rawOcc;
+        if (scope == 'monthly') return occ.startsWith(monthPrefix);
+        return occ.compareTo(cycle.startIso) >= 0 && occ.compareTo(cycle.endIso) <= 0;
+      }).toList();
+
+      final scopeIncome = scope == 'cycle' ? (cycleBaseSal + cyBonuses) : monthIncome;
+      final scopeRealSaved = scope == 'cycle' ? realSavedCycle : realSavedMonth;
+      int scopeSpent = 0, scopeAnt = 0;
+      final scopeCats = <String, int>{};
+      final buckets = <String, Map<String, dynamic>>{};
+
+      for (final t in scopeTxs) {
+        final amt = ((t['total_cents'] as num?) ?? 0).toInt();
+        final cat = ((t['category'] as String?) ?? 'Otros').trim();
+        final desc = ((t['description'] as String?) ?? '').trim();
+        final label = desc.isEmpty ? cat : desc;
+        final isAnt = ((t['is_ant_expense'] as num?) ?? 0).toInt() == 1;
+        scopeSpent += amt;
+        if (isAnt) scopeAnt += amt;
+        scopeCats[cat] = (scopeCats[cat] ?? 0) + amt;
+
+        final key = '${label.toLowerCase()}::${cat.toLowerCase()}';
+        final prev = buckets[key];
+        if (prev == null) {
+          buckets[key] = {'name': label, 'category': cat, 'occ': 1, 'total_cents': amt, 'ant': isAnt};
+        } else {
+          prev['occ'] = (prev['occ'] as int) + 1;
+          prev['total_cents'] = (prev['total_cents'] as int) + amt;
+          prev['ant'] = (prev['ant'] as bool) || isAnt;
+        }
+      }
+
+      final cuts = <Map<String, dynamic>>[];
+      final coveredCats = <String>{};
+      for (final b in buckets.values) {
+        final occ = b['occ'] as int;
+        final tot = b['total_cents'] as int;
+        final cat = b['category'] as String;
+        final ant = b['ant'] as bool;
+        final smallRep = occ >= 2 && (tot ~/ max(1, occ)) <= 1000;
+        final isDisc = discretionary.contains(cat);
+        final isExc = exceededNames.contains(cat);
+        final bigDisc = scopeIncome > 0 && tot >= (scopeIncome * 0.12).round() && isDisc;
+        if (!ant && !smallRep && !isExc && !bigDisc) continue;
+
+        final reasons = <String>[];
+        int prio = 0;
+        double factor = 0.25;
+        if (ant) {
+          reasons.add('Gasto hormiga (${occ}x)');
+          prio += 4;
+          factor = 0.50;
+        } else if (smallRep) {
+          reasons.add('Fuga repetida ($occ compras pequeñas)');
+          prio += 3;
+          factor = 0.45;
+        }
+        if (isExc) {
+          reasons.add('Categoría excedida');
+          prio += 2;
+          factor = max(factor, 0.35);
+        }
+        if (isDisc) {
+          reasons.add('Consumo recortable');
+          prio += 1;
+          factor = max(factor, 0.30);
+        }
+        final sug = min(tot, max(100, (tot * factor).round()));
+        cuts.add({
+          'name': b['name'],
+          'category': cat,
+          'occ': occ,
+          'total_cents': tot,
+          'reason': reasons.join(' · '),
+          'suggested_saving_cents': sug,
+          'priority': prio,
+        });
+        coveredCats.add(cat);
+      }
+
+      for (final entry in scopeCats.entries) {
+        final cat = entry.key;
+        final spent = entry.value;
+        final share = scopeIncome > 0 ? (spent * 100.0) / scopeIncome : 0.0;
+        final isDisc = discretionary.contains(cat);
+        if ((isDisc && spent >= 500 && !coveredCats.contains(cat)) ||
+            (!isDisc && share >= 22.0 && !coveredCats.contains(cat))) {
+          final rate = isDisc ? 0.30 : 0.15;
+          cuts.add({
+            'name': 'Total $cat',
+            'category': cat,
+            'occ': 1,
+            'total_cents': spent,
+            'reason': 'Consume ${share.toStringAsFixed(1)}% de tus ingresos (bajar ${(rate * 100).round()}%)',
+            'suggested_saving_cents': (spent * rate).round(),
+            'priority': isDisc ? 2 : 1,
+          });
+        }
+      }
+
+      if (cuts.isEmpty && scopeTxs.isNotEmpty) {
+        scopeTxs.sort((a, b) => (((b['total_cents'] as num?) ?? 0).toInt()).compareTo(((a['total_cents'] as num?) ?? 0).toInt()));
+        for (final t in scopeTxs.take(3)) {
+          final tot = ((t['total_cents'] as num?) ?? 0).toInt();
+          final cat = (t['category'] as String?) ?? 'Otros';
+          final desc = ((t['description'] as String?) ?? '').trim();
+          cuts.add({
+            'name': desc.isEmpty ? cat : desc,
+            'category': cat,
+            'occ': 1,
+            'total_cents': tot,
+            'reason': 'Mayor gasto del periodo (evaluar reducir 20%)',
+            'suggested_saving_cents': (tot * 0.20).round(),
+            'priority': 1,
+          });
+        }
+      }
+
+      cuts.sort((a, b) {
+        final p = (b['priority'] as int).compareTo(a['priority'] as int);
+        if (p != 0) return p;
+        return (b['suggested_saving_cents'] as int).compareTo(a['suggested_saving_cents'] as int);
+      });
+
+      final extraPot = cuts.fold<int>(0, (s, c) => s + (c['suggested_saving_cents'] as int));
+      final monthlyExtra = scope == 'cycle'
+          ? (cycleType == 'quincenal' ? extraPot * 2 : (cycleType == 'catorcenal' ? (extraPot * (30.0 / 14.0)).round() : extraPot))
+          : extraPot;
+
+      final catList = scopeCats.entries.map((e) {
+        final share = scopeIncome > 0 ? ((e.value * 1000.0) / scopeIncome).round() / 10.0 : 0.0;
+        return {'category': e.key, 'spent_cents': e.value, 'share_pct': share};
+      }).toList()
+        ..sort((a, b) => (b['spent_cents'] as int).compareTo(a['spent_cents'] as int));
+
+      return {
+        'income_cents': scopeIncome,
+        'spent_cents': scopeSpent,
+        'ant_cents': scopeAnt,
+        'real_saved_cents': scopeRealSaved,
+        'realistic_monthly_savings_cents': realisticMonthlySavings,
+        'extra_savings_potential_cents': extraPot,
+        'projected_monthly_with_cuts_cents': realisticMonthlySavings + monthlyExtra,
+        'cuts': cuts.take(10).toList(),
+        'categories': catList,
+      };
+    }
+
+    final remDays = cycle.remainingDays(now);
+    final timingAdvice = remDays <= 3
+        ? '¡Buen momento! Faltan $remDays días para cerrar tu ${cycle.cycleType} — ideal para analizar tus gastos.'
+        : 'Puedes correr este análisis cuando quieras · Recomendado al cierre de tu quincena o fin de mes (faltan ${remDays}d).';
 
     return {
       'cycle': cycle,
@@ -606,7 +828,13 @@ class BovedaRepository {
       'month_income_cents': monthIncome,
       'month_expenses_cents': monthExp,
       'month_ant_cents': monthAnt,
-      'month_projected_savings_cents': monthIncome - projectedMonthSpend,
+      'real_saved_cycle_cents': realSavedCycle,
+      'real_saved_month_cents': realSavedMonth,
+      'month_projected_savings_cents': realisticMonthlySavings,
+      'timing_advice': timingAdvice,
+      'diagnosis_cycle': buildDiagnosis('cycle'),
+      'diagnosis_monthly': buildDiagnosis('monthly'),
+      'diagnosis_all': buildDiagnosis('all'),
       'top3_over_budget': exceeded.take(3).toList(),
     };
   }
@@ -918,13 +1146,29 @@ class BovedaRepository {
 
   Future<void> deleteVaultMovement(String moveId) async {
     final db = await LocalDatabase.instance;
-    final rows = await db.query('savings_movements', where: 'id = ?', whereArgs: [moveId]);
+    final rows = await db.query('savings_movements', where: 'id = ? AND deleted_at IS NULL', whereArgs: [moveId]);
     if (rows.isEmpty) return;
     final copy = Map<String, Object?>.from(rows.first);
+    final goalId = copy['goal_id'] as String?;
+    final amt = ((copy['amount_cents'] as num?) ?? 0).toInt();
+    final mType = (copy['move_type'] as String?) ?? 'deposit';
     copy['deleted_at'] = Ids.nowIso();
     copy['updated_hlc'] = Ids.nextHlc(deviceId);
     copy['device_id'] = deviceId;
     await _putAndTrack(db, 'savings_movements', copy);
+
+    if (goalId != null && goalId.isNotEmpty && amt > 0) {
+      final gRows = await db.query('savings_goals', where: 'id = ? AND deleted_at IS NULL', whereArgs: [goalId]);
+      if (gRows.isNotEmpty) {
+        final gc = Map<String, Object?>.from(gRows.first);
+        final cur = ((gc['allocated_cents'] as num?) ?? 0).toInt();
+        final next = mType == 'deposit' ? (cur - amt) : (cur + amt);
+        gc['allocated_cents'] = next < 0 ? 0 : next;
+        gc['updated_hlc'] = Ids.nextHlc(deviceId);
+        gc['device_id'] = deviceId;
+        await _putAndTrack(db, 'savings_goals', gc);
+      }
+    }
   }
 
   Future<Map<String, dynamic>> getVaultSummary() async {
@@ -991,25 +1235,24 @@ class BovedaRepository {
       final rawGoals = goalsByPot[id] ?? [];
       final allocatedSum = rawGoals.fold<int>(0, (s, g) => s + (((g['allocated_cents'] as num?) ?? 0).toInt()));
       final unassigned = bal - allocatedSum;
-      final sharedPool = unassigned > 0 ? unassigned : 0;
 
       final potGoals = <Map<String, dynamic>>[];
       int goalsTargetSum = 0;
       for (final g in rawGoals) {
         final target = ((g['target_cents'] as num?) ?? 0).toInt();
         final alloc = ((g['allocated_cents'] as num?) ?? 0).toInt();
-        final effSaved = alloc > 0 ? alloc : sharedPool;
+        // Porcentaje estrictamente individual por meta: solo sube con el dinero asignado a ESA meta
         final pct = target > 0
-            ? (((effSaved * 1000.0) / target).round() / 10.0).clamp(0.0, 100.0)
-            : (effSaved > 0 ? 100.0 : 0.0);
+            ? (((alloc * 1000.0) / target).round() / 10.0).clamp(0.0, 100.0)
+            : (alloc > 0 ? 100.0 : 0.0);
         goalsTargetSum += target;
         potGoals.add({
           ...g,
           'target_cents': target,
           'allocated_cents': alloc,
-          'effective_saved_cents': effSaved,
+          'effective_saved_cents': alloc,
           'is_dedicated': alloc > 0,
-          'remaining_cents': target > effSaved ? target - effSaved : 0,
+          'remaining_cents': target > alloc ? target - alloc : 0,
           'progress_pct': pct,
         });
       }

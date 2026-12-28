@@ -339,9 +339,30 @@ public final class LedgerService {
             boolean isAntExpense,
             String auditNote
     ) {
+        return updateTransaction(txId, null, accountId, targetAccountId, newTotalCents, category, subcategory, description, occurredAt, isAntExpense, auditNote);
+    }
+
+    /** Edita TODOS los campos de una transacción existente (incluyendo tipo de movimiento) sincronizable por LAN. */
+    public TransactionRecord updateTransaction(
+            String txId,
+            String newTxType,
+            String accountId,
+            String targetAccountId,
+            long newTotalCents,
+            String category,
+            String subcategory,
+            String description,
+            String occurredAt,
+            boolean isAntExpense,
+            String auditNote
+    ) {
         if (newTotalCents <= 0) throw new IllegalArgumentException("El monto debe ser mayor que $0.00");
         TransactionRecord cur = getTransaction(txId);
-        if ("transfer".equals(cur.txType()) && (targetAccountId == null || targetAccountId.isBlank() || targetAccountId.equals(accountId))) {
+        String effType = (newTxType == null || newTxType.isBlank()) ? cur.txType() : newTxType.trim().toLowerCase(Locale.ROOT);
+        if (!List.of("expense", "income", "bonus", "transfer").contains(effType)) {
+            throw new IllegalArgumentException("Tipo de movimiento inválido: " + effType);
+        }
+        if ("transfer".equals(effType) && (targetAccountId == null || targetAccountId.isBlank() || targetAccountId.equals(accountId))) {
             throw new IllegalArgumentException("La cuenta destino debe ser distinta a la cuenta origen");
         }
         String effOcc = (occurredAt == null || occurredAt.isBlank()) ? cur.occurredAt() : occurredAt.trim();
@@ -349,7 +370,7 @@ public final class LedgerService {
         String effCat = (category == null || category.isBlank()) ? cur.category() : category.trim();
         String effSub = subcategory == null ? "" : subcategory.trim();
         String effDesc = description == null ? "" : description.trim();
-        boolean effAnt = "expense".equals(cur.txType()) && isAntExpense;
+        boolean effAnt = "expense".equals(effType) && isAntExpense;
         String effAudit = (auditNote == null || auditNote.isBlank())
                 ? (cur.auditNote().isBlank() ? "Editado el " + Ids.todayIso() : cur.auditNote())
                 : auditNote.trim();
@@ -358,26 +379,27 @@ public final class LedgerService {
             conn.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "UPDATE transactions SET account_id=?, target_account_id=?, total_cents=?, category=?, subcategory=?, " +
+                        "UPDATE transactions SET tx_type=?, account_id=?, target_account_id=?, total_cents=?, category=?, subcategory=?, " +
                                 "description=?, occurred_at=?, is_ant_expense=?, audit_note=?, updated_hlc=?, device_id=? WHERE id=? AND deleted_at IS NULL")) {
-                    ps.setString(1, accountId);
-                    if ("transfer".equals(cur.txType()) && targetAccountId != null && !targetAccountId.isBlank()) ps.setString(2, targetAccountId);
-                    else ps.setNull(2, Types.VARCHAR);
-                    ps.setLong(3, newTotalCents);
-                    ps.setString(4, effCat);
-                    ps.setString(5, effSub);
-                    ps.setString(6, effDesc);
-                    ps.setString(7, effOcc);
-                    ps.setInt(8, effAnt ? 1 : 0);
-                    ps.setString(9, effAudit);
-                    ps.setString(10, Ids.nextHlc(deviceId));
-                    ps.setString(11, deviceId);
-                    ps.setString(12, txId);
+                    ps.setString(1, effType);
+                    ps.setString(2, accountId);
+                    if ("transfer".equals(effType) && targetAccountId != null && !targetAccountId.isBlank()) ps.setString(3, targetAccountId);
+                    else ps.setNull(3, Types.VARCHAR);
+                    ps.setLong(4, newTotalCents);
+                    ps.setString(5, effCat);
+                    ps.setString(6, effSub);
+                    ps.setString(7, effDesc);
+                    ps.setString(8, effOcc);
+                    ps.setInt(9, effAnt ? 1 : 0);
+                    ps.setString(10, effAudit);
+                    ps.setString(11, Ids.nextHlc(deviceId));
+                    ps.setString(12, deviceId);
+                    ps.setString(13, txId);
                     ps.executeUpdate();
                 }
 
-                // Si era un gasto de 1 ítem, mantener el ítem sincronizado con el nuevo monto y categoría
-                if ("expense".equals(cur.txType()) && cur.items().size() == 1) {
+                // Sincronizar ítems asociados para que la nueva categoría, concepto y marca hormiga se reflejen en Análisis
+                if ("expense".equals(effType) && cur.items().size() == 1) {
                     TxItem only = cur.items().get(0);
                     try (PreparedStatement ps = conn.prepareStatement(
                             "UPDATE transaction_items SET product_name=?, quantity=1, unit_price_cents=?, subtotal_cents=?, " +
@@ -392,6 +414,19 @@ public final class LedgerService {
                         ps.setString(8, deviceId);
                         ps.setString(9, only.id());
                         ps.executeUpdate();
+                    }
+                } else if ("expense".equals(effType) && cur.items().size() > 1) {
+                    for (TxItem it : cur.items()) {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "UPDATE transaction_items SET category=?, subcategory=?, is_ant_expense=?, updated_hlc=?, device_id=? WHERE id=?")) {
+                            ps.setString(1, effCat);
+                            ps.setString(2, effSub);
+                            ps.setInt(3, effAnt ? 1 : 0);
+                            ps.setString(4, Ids.nextHlc(deviceId));
+                            ps.setString(5, deviceId);
+                            ps.setString(6, it.id());
+                            ps.executeUpdate();
+                        }
                     }
                 }
                 conn.commit();

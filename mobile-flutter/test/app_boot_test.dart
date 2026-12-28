@@ -65,7 +65,32 @@ class _FakeRepo extends BovedaRepository {
         'month_income_cents': 104000,
         'month_expenses_cents': 500,
         'month_ant_cents': 350,
-        'month_projected_savings_cents': 103500,
+        'real_saved_cycle_cents': 3000,
+        'real_saved_month_cents': 3000,
+        'month_projected_savings_cents': 6000,
+        'timing_advice': 'Puedes correr este análisis cuando quieras.',
+        'diagnosis_cycle': {
+          'income_cents': 52000,
+          'spent_cents': 500,
+          'ant_cents': 350,
+          'real_saved_cents': 3000,
+          'realistic_monthly_savings_cents': 6000,
+          'extra_savings_potential_cents': 175,
+          'projected_monthly_with_cuts_cents': 6350,
+          'cuts': [
+            {
+              'name': 'Café',
+              'category': 'Café y Snacks',
+              'occ': 1,
+              'total_cents': 350,
+              'reason': 'Gasto hormiga (1x)',
+              'suggested_saving_cents': 175,
+            }
+          ],
+          'categories': [
+            {'category': 'Café y Snacks', 'spent_cents': 350, 'share_pct': 0.7}
+          ],
+        },
         'top3_over_budget': [],
       };
 

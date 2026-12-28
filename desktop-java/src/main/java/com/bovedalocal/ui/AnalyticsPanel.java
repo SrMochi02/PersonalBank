@@ -12,32 +12,40 @@ import java.awt.*;
 import java.time.LocalDate;
 
 /**
- * Análisis Determinista (Sin IA) estilo Apple Light: limpio, claro y enfocado en decisiones de recorte.
+ * Análisis Determinista (100% sin IA): ejecutable en cualquier momento (recomendado al fin de quincena o mes).
+ * Muestra tu ahorro REAL (Metas + Ahorros) y qué gastos concretos recortar para ahorrar más.
  */
 public final class AnalyticsPanel extends JPanel {
     private final AppContext ctx;
-    private boolean monthlyMode = true;
+    private String scope = "cycle"; // "cycle", "monthly", "all"
 
-    private final BankingTheme.AppleButton btnMonthly = BankingTheme.primaryButton("Reporte Mensual");
-    private final BankingTheme.AppleButton btnWeekly = BankingTheme.secondaryButton("Reporte Semanal");
+    private final BankingTheme.AppleButton btnCycle = BankingTheme.primaryButton("Quincena / Ciclo");
+    private final BankingTheme.AppleButton btnMonthly = BankingTheme.secondaryButton("Este Mes");
+    private final BankingTheme.AppleButton btnAll = BankingTheme.secondaryButton("Todo");
+    private final BankingTheme.AppleButton btnRunNow = BankingTheme.emeraldButton("▶ Analizar Ahora");
 
+    private final JLabel lblTimingNote = BankingTheme.mutedLabel("Puedes ejecutar este análisis en cualquier momento · Recomendado al cierre de quincena o mes.");
     private final JLabel lblIncome = BankingTheme.kpiValue("$0.00", BankingTheme.EMERALD);
     private final JLabel lblSpent = BankingTheme.kpiValue("$0.00", BankingTheme.TEXT);
-    private final JLabel lblActualSav = BankingTheme.kpiValue("$0.00", BankingTheme.ACCENT);
-    private final JLabel lblProjSav = BankingTheme.kpiValue("$0.00", BankingTheme.EMERALD);
+    private final JLabel lblRealSaved = BankingTheme.kpiValue("$0.00", BankingTheme.ACCENT);
+    private final JLabel lblExtraPotential = BankingTheme.kpiValue("+$0.00", BankingTheme.EMERALD);
     private final JLabel lblRange = BankingTheme.mutedLabel("");
     private final JLabel lblAnt = BankingTheme.mutedLabel("");
+    private final JLabel lblRealSub = BankingTheme.mutedLabel("");
+    private final JLabel lblExtraSub = BankingTheme.mutedLabel("");
 
-    private final DefaultTableModel top3Model = new DefaultTableModel(
-            new String[]{"#", "Categoría Excedida", "Gastado", "Umbral", "Origen", "Exceso", "%"}, 0) {
+    private final JPanel tipsBox = new JPanel();
+
+    private final DefaultTableModel cutsModel = new DefaultTableModel(
+            new String[]{"Qué dejar / reducir", "Categoría", "Veces", "Gastado", "Por qué recortar", "Ahorro Extra"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
-    private final DefaultTableModel cutsModel = new DefaultTableModel(
-            new String[]{"Producto / Ítem", "Categoría", "Veces", "Total", "Motivo", "Ahorro Est."}, 0) {
+    private final DefaultTableModel catModel = new DefaultTableModel(
+            new String[]{"Categoría", "Gastado", "% Ingreso", "Límite / Estado"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final DefaultTableModel budgetModel = new DefaultTableModel(
-            new String[]{"ID", "Categoría", "Periodo", "Límite USD"}, 0) {
+            new String[]{"ID", "Categoría", "Periodo", "Límite"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
 
@@ -48,63 +56,87 @@ public final class AnalyticsPanel extends JPanel {
 
     public AnalyticsPanel(AppContext ctx) {
         this.ctx = ctx;
-        setLayout(new BorderLayout(0, 16));
+        setLayout(new BorderLayout(0, 14));
         setBackground(BankingTheme.BG);
-        setBorder(new EmptyBorder(20, 26, 22, 26));
+        setBorder(new EmptyBorder(18, 24, 20, 24));
 
-        JPanel topCard = BankingTheme.card(new BorderLayout(0, 14));
-        JPanel head = new JPanel(new BorderLayout());
+        // 1. HEADER + KPIs REALISTAS + RESUMEN DE ACCIÓN
+        JPanel topCard = BankingTheme.card(new BorderLayout(0, 12));
+        JPanel head = new JPanel(new BorderLayout(10, 4));
         head.setOpaque(false);
-        head.add(BankingTheme.sectionTitle("Capacidad de Ahorro y Proyección"), BorderLayout.WEST);
+        JPanel hLeft = new JPanel(new GridLayout(2, 1, 0, 2));
+        hLeft.setOpaque(false);
+        hLeft.add(BankingTheme.sectionTitle("Análisis de Gastos y Plan de Ahorro (100% Determinista)"));
+        hLeft.add(lblTimingNote);
 
-        JPanel toggle = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel toggle = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         toggle.setOpaque(false);
-        btnMonthly.addActionListener(e -> { monthlyMode = true; updateToggleStyle(); refresh(); });
-        btnWeekly.addActionListener(e -> { monthlyMode = false; updateToggleStyle(); refresh(); });
+        btnCycle.addActionListener(e -> { scope = "cycle"; updateToggleStyle(); refresh(); });
+        btnMonthly.addActionListener(e -> { scope = "monthly"; updateToggleStyle(); refresh(); });
+        btnAll.addActionListener(e -> { scope = "all"; updateToggleStyle(); refresh(); });
+        btnRunNow.addActionListener(e -> {
+            refresh();
+            JOptionPane.showMessageDialog(this,
+                    "Análisis actualizado con todos tus ingresos y gastos.\nRevisa las recomendaciones de recorte y tu potencial de ahorro abajo.",
+                    "Análisis Completado", JOptionPane.INFORMATION_MESSAGE);
+        });
+        toggle.add(btnCycle);
         toggle.add(btnMonthly);
-        toggle.add(btnWeekly);
+        toggle.add(btnAll);
+        toggle.add(btnRunNow);
+        head.add(hLeft, BorderLayout.WEST);
         head.add(toggle, BorderLayout.EAST);
         topCard.add(head, BorderLayout.NORTH);
 
         JPanel kpis = new JPanel(new GridLayout(1, 4, 0, 0));
         kpis.setOpaque(false);
-        kpis.add(kpiCol("INGRESOS", lblIncome, lblRange, true));
-        kpis.add(kpiCol("GASTO ACUMULADO", lblSpent, lblAnt, true));
-        kpis.add(kpiCol("AHORRO ACTUAL", lblActualSav, BankingTheme.mutedLabel("Ingresos menos gastos"), true));
-        kpis.add(kpiCol("AHORRO PROYECTADO", lblProjSav, BankingTheme.mutedLabel("Proyección determinista"), false));
+        kpis.add(kpiCol("INGRESOS DEL PERIODO", lblIncome, lblRange, true));
+        kpis.add(kpiCol("GASTADO", lblSpent, lblAnt, true));
+        kpis.add(kpiCol("AHORRO REAL APARTADO", lblRealSaved, lblRealSub, true));
+        kpis.add(kpiCol("AHORRO EXTRA RECORTANDO", lblExtraPotential, lblExtraSub, false));
         topCard.add(kpis, BorderLayout.CENTER);
+
+        tipsBox.setLayout(new BoxLayout(tipsBox, BoxLayout.Y_AXIS));
+        tipsBox.setBackground(BankingTheme.CARD_ALT);
+        tipsBox.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BankingTheme.BORDER, 1, true),
+                new EmptyBorder(8, 12, 8, 12)
+        ));
+        topCard.add(tipsBox, BorderLayout.SOUTH);
         add(topCard, BorderLayout.NORTH);
 
-        JPanel midGrid = new JPanel(new GridLayout(1, 2, 16, 0));
+        // 2. CENTRO: QUÉ RECORTAR (IZQ) + EN QUÉ SE FUE TU DINERO POR CATEGORÍA (DER)
+        JPanel midGrid = new JPanel(new GridLayout(1, 2, 14, 0));
         midGrid.setOpaque(false);
 
-        JPanel top3Card = BankingTheme.card(new BorderLayout(0, 10));
-        top3Card.add(BankingTheme.colorDotTitle("TOP 3 CATEGORÍAS POR ENCIMA DEL PRESUPUESTO", BankingTheme.RED), BorderLayout.NORTH);
-        JTable t3 = new JTable(top3Model);
-        BankingTheme.styleTable(t3);
-        t3.getColumnModel().getColumn(2).setCellRenderer(BankingTheme.rightMonoRenderer());
-        t3.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
-        t3.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
-        top3Card.add(BankingTheme.cleanScroll(t3), BorderLayout.CENTER);
-        midGrid.add(top3Card);
-
-        JPanel cutsCard = BankingTheme.card(new BorderLayout(0, 10));
-        cutsCard.add(BankingTheme.colorDotTitle("CANDIDATOS DETERMINISTAS A RECORTAR", BankingTheme.AMBER), BorderLayout.NORTH);
+        JPanel cutsCard = BankingTheme.card(new BorderLayout(0, 8));
+        cutsCard.add(BankingTheme.colorDotTitle("EN QUÉ PUEDES DEJAR DE CONSUMIR PARA AHORRAR MÁS", BankingTheme.AMBER), BorderLayout.NORTH);
         JTable tc = new JTable(cutsModel);
         BankingTheme.styleTable(tc);
+        tc.getColumnModel().getColumn(0).setPreferredWidth(150);
         tc.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
         tc.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
         cutsCard.add(BankingTheme.cleanScroll(tc), BorderLayout.CENTER);
         midGrid.add(cutsCard);
+
+        JPanel catCard = BankingTheme.card(new BorderLayout(0, 8));
+        catCard.add(BankingTheme.colorDotTitle("DESGLOSE DE GASTOS POR CATEGORÍA", BankingTheme.ACCENT), BorderLayout.NORTH);
+        JTable tcat = new JTable(catModel);
+        BankingTheme.styleTable(tcat);
+        tcat.getColumnModel().getColumn(1).setCellRenderer(BankingTheme.rightMonoRenderer());
+        tcat.getColumnModel().getColumn(2).setCellRenderer(BankingTheme.rightMonoRenderer());
+        catCard.add(BankingTheme.cleanScroll(tcat), BorderLayout.CENTER);
+        midGrid.add(catCard);
         add(midGrid, BorderLayout.CENTER);
 
-        JPanel budCard = BankingTheme.card(new BorderLayout(0, 10));
-        budCard.setPreferredSize(new Dimension(400, 195));
+        // 3. ABAJO: PRESUPUESTOS OPCIONALES POR CATEGORÍA
+        JPanel budCard = BankingTheme.card(new BorderLayout(0, 8));
+        budCard.setPreferredSize(new Dimension(400, 175));
         JPanel budTop = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         budTop.setOpaque(false);
-        budTop.add(BankingTheme.sectionTitle("Umbrales por Categoría"));
+        budTop.add(BankingTheme.sectionTitle("Presupuestos Opcionales por Categoría"));
         budTop.add(cbBudCat);
-        budTop.add(BankingTheme.mutedLabel("Límite $:"));
+        budTop.add(BankingTheme.mutedLabel("Límite:"));
         budTop.add(tfBudLimit);
         budTop.add(cbBudPeriod);
         JButton btnSaveBud = BankingTheme.primaryButton("Guardar");
@@ -142,47 +174,65 @@ public final class AnalyticsPanel extends JPanel {
     }
 
     private void updateToggleStyle() {
-        if (monthlyMode) {
-            btnMonthly.setPalette(BankingTheme.ACCENT, new Color(0x00, 0x5E, 0xC4), Color.WHITE);
-            btnWeekly.setPalette(BankingTheme.NEUTRAL_BTN, new Color(0xDC, 0xDC, 0xE3), BankingTheme.TEXT);
+        setBtnActive(btnCycle, "cycle".equals(scope));
+        setBtnActive(btnMonthly, "monthly".equals(scope));
+        setBtnActive(btnAll, "all".equals(scope));
+    }
+
+    private void setBtnActive(BankingTheme.AppleButton b, boolean active) {
+        if (active) {
+            b.setPalette(BankingTheme.ACCENT, new Color(0x00, 0x5E, 0xC4), Color.WHITE);
         } else {
-            btnWeekly.setPalette(BankingTheme.ACCENT, new Color(0x00, 0x5E, 0xC4), Color.WHITE);
-            btnMonthly.setPalette(BankingTheme.NEUTRAL_BTN, new Color(0xDC, 0xDC, 0xE3), BankingTheme.TEXT);
+            b.setPalette(BankingTheme.NEUTRAL_BTN, new Color(0xDC, 0xDC, 0xE3), BankingTheme.TEXT);
         }
     }
 
     public void refresh() {
-        PeriodReport rep = monthlyMode
-                ? ctx.analytics.getMonthlyReport(LocalDate.now())
-                : ctx.analytics.getWeeklyReport(LocalDate.now());
+        SavingsDiagnosis diag = ctx.analytics.runSavingsDiagnosis(scope, LocalDate.now());
 
-        lblIncome.setText(Money.formatUsd(rep.totalIncomeCents()));
-        lblRange.setText((monthlyMode ? "Mes: " : "Semana: ") + rep.startDate() + " a " + rep.endDate());
-        lblSpent.setText(Money.formatUsd(rep.totalExpensesCents()));
-        lblAnt.setText("Hormiga: " + Money.formatUsd(rep.antExpensesCents()) + " · Ahorro " + rep.savingsRatePct() + "%");
-        lblActualSav.setText(Money.formatUsd(rep.netSavingsActualCents()));
-        lblProjSav.setText(Money.formatUsd(rep.projectedNetSavingsCents()));
-        lblProjSav.setForeground(rep.projectedNetSavingsCents() >= 0 ? BankingTheme.EMERALD : BankingTheme.RED);
+        lblTimingNote.setText(diag.timingAdvice());
+        lblIncome.setText(Money.formatUsd(diag.incomeCents()));
+        lblRange.setText(diag.periodLabel());
+        lblSpent.setText(Money.formatUsd(diag.spentCents()));
+        lblAnt.setText("Hormiga: " + Money.formatUsd(diag.antCents()));
 
-        top3Model.setRowCount(0);
-        int rank = 1;
-        for (CategoryStatus st : rep.top3OverBudget()) {
-            top3Model.addRow(new Object[]{
-                    "#" + rank++,
-                    st.category(),
-                    Money.formatUsd(st.spentCents()),
-                    st.thresholdCents() != null ? Money.formatUsd(st.thresholdCents()) : "—",
-                    "presupuesto".equals(st.thresholdSource()) ? "Presupuesto" : "Histórico",
-                    "+" + Money.formatUsd(st.excessCents()),
-                    "+" + st.excessPct() + "%"
+        lblRealSaved.setText(Money.formatUsd(diag.realSavedPeriodCents()));
+        lblRealSub.setText(diag.realisticMonthlySavingsCents() > 0
+                ? "Ritmo real: ~" + Money.formatUsd(diag.realisticMonthlySavingsCents()) + "/mes en Metas"
+                : "Solo cuenta dinero apartado en Metas/Ahorros");
+
+        lblExtraPotential.setText("+" + Money.formatUsd(diag.extraSavingsPotentialCents()));
+        lblExtraSub.setText("Subirías a ~" + Money.formatUsd(diag.projectedMonthlyWithCutsCents()) + "/mes ahorrados");
+
+        tipsBox.removeAll();
+        for (String tip : diag.actionTips()) {
+            JLabel l = new JLabel("• " + tip);
+            l.setFont(BankingTheme.FONT_BODY);
+            l.setForeground(BankingTheme.TEXT);
+            l.setAlignmentX(Component.LEFT_ALIGNMENT);
+            tipsBox.add(l);
+            tipsBox.add(Box.createVerticalStrut(3));
+        }
+        tipsBox.revalidate();
+        tipsBox.repaint();
+
+        cutsModel.setRowCount(0);
+        for (CutCandidate cc : diag.cutCandidates()) {
+            cutsModel.addRow(new Object[]{
+                    cc.productName(), cc.category(), cc.occurrences() + "x",
+                    Money.formatUsd(cc.totalCents()), cc.reason(), "+" + Money.formatUsd(cc.suggestedSavingCents())
             });
         }
 
-        cutsModel.setRowCount(0);
-        for (CutCandidate cc : rep.cutCandidates()) {
-            cutsModel.addRow(new Object[]{
-                    cc.productName(), cc.category(), cc.occurrences() + "x",
-                    Money.formatUsd(cc.totalCents()), cc.reason(), Money.formatUsd(cc.suggestedSavingCents())
+        catModel.setRowCount(0);
+        for (CategoryStatus st : diag.categoryBreakdown()) {
+            if (st.spentCents() <= 0) continue;
+            double share = diag.incomeCents() > 0 ? Math.round((st.spentCents() * 1000.0) / diag.incomeCents()) / 10.0 : 0.0;
+            String status = st.exceeded()
+                    ? "Excedida (+" + Money.formatUsd(st.excessCents()) + ")"
+                    : (st.thresholdCents() != null ? "Dentro de " + Money.formatUsd(st.thresholdCents()) : "Sin límite");
+            catModel.addRow(new Object[]{
+                    st.category(), Money.formatUsd(st.spentCents()), share + "%", status
             });
         }
 

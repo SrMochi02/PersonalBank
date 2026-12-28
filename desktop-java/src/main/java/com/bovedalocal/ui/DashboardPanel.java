@@ -68,9 +68,10 @@ public final class DashboardPanel extends JPanel {
     private final DefaultTableModel bonusModel = new DefaultTableModel(new String[]{"Fecha", "Concepto", "Cuenta", "Monto"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
-    private final DefaultTableModel recentModel = new DefaultTableModel(new String[]{"Fecha", "Concepto", "Categoría", "Cuenta", "Etiqueta", "Monto"}, 0) {
+    private final DefaultTableModel recentModel = new DefaultTableModel(new String[]{"ID", "Fecha", "Concepto", "Categoría", "Cuenta", "Etiqueta", "Monto"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
+    private final JTable recentTable = new JTable(recentModel);
 
     private record AccountChoice(String id, String label) {
         @Override public String toString() { return label; }
@@ -113,7 +114,7 @@ public final class DashboardPanel extends JPanel {
         heroMid.add(mainMetric);
         heroMid.add(miniMetric(lblIncomeTitle, lblCycleIncome, lblCycleIncomeSub));
         heroMid.add(miniMetric(lblSpentTitle, lblCycleSpent, lblCycleSpentSub));
-        heroMid.add(miniMetric(BankingTheme.kicker("PROYECCIÓN DE AHORRO"), lblCycleProj, lblCycleProjSub));
+        heroMid.add(miniMetric(BankingTheme.kicker("AHORRO REAL DEL MES"), lblCycleProj, lblCycleProjSub));
         hero.add(heroMid, BorderLayout.CENTER);
 
         JPanel heroFoot = new JPanel(new BorderLayout(0, 6));
@@ -192,12 +193,25 @@ public final class DashboardPanel extends JPanel {
         stack.add(midRow);
         stack.add(Box.createVerticalStrut(16));
 
-        // 5. ÚLTIMOS MOVIMIENTOS
+        // 5. ÚLTIMOS MOVIMIENTOS (doble clic o botón Editar para corregir todo al instante)
         JPanel recentCard = BankingTheme.card(new BorderLayout(0, 10));
-        recentCard.add(BankingTheme.sectionTitle("Movimientos Recientes"), BorderLayout.NORTH);
-        JTable recentTable = new JTable(recentModel);
+        JPanel rHead = new JPanel(new BorderLayout());
+        rHead.setOpaque(false);
+        rHead.add(BankingTheme.sectionTitle("Movimientos Recientes (doble clic para editar)"), BorderLayout.WEST);
+        JButton btnEditRecent = BankingTheme.secondaryButton("Editar seleccionado");
+        btnEditRecent.addActionListener(e -> editSelectedRecent());
+        rHead.add(btnEditRecent, BorderLayout.EAST);
+        recentCard.add(rHead, BorderLayout.NORTH);
+
         BankingTheme.styleTable(recentTable);
-        recentTable.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
+        recentTable.getColumnModel().getColumn(0).setMinWidth(0);
+        recentTable.getColumnModel().getColumn(0).setMaxWidth(0);
+        recentTable.getColumnModel().getColumn(6).setCellRenderer(BankingTheme.rightMonoRenderer());
+        recentTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) editSelectedRecent();
+            }
+        });
         JScrollPane rsp = BankingTheme.cleanScroll(recentTable);
         rsp.setPreferredSize(new Dimension(400, 210));
         recentCard.add(rsp, BorderLayout.CENTER);
@@ -212,6 +226,18 @@ public final class DashboardPanel extends JPanel {
 
     public void focusQuickExpense() {
         qeAmount.requestFocusInWindow();
+    }
+
+    private void editSelectedRecent() {
+        int r = recentTable.getSelectedRow();
+        if (r < 0) {
+            JOptionPane.showMessageDialog(this, "Selecciona un movimiento reciente para editarlo.");
+            return;
+        }
+        String id = String.valueOf(recentModel.getValueAt(r, 0));
+        TransactionRecord tx = ctx.ledger.getTransaction(id);
+        Frame owner = (Frame) SwingUtilities.getWindowAncestor(this);
+        new EditTransactionDialog(owner, ctx, tx).setVisible(true);
     }
 
     private void submitQuickExpense() {
@@ -284,12 +310,13 @@ public final class DashboardPanel extends JPanel {
         lblCycleIncomeSub.setText("Salario " + Money.formatUsd(cy.baseSalaryCents()) + " · Bonos " + Money.formatUsd(cy.bonusesCents()));
         lblCycleSpent.setText(Money.formatUsd(cy.totalExpensesCents()));
         lblCycleSpentSub.setText("Líquido " + Money.formatUsd(cy.liquidExpensesCents()) + " · Crédito " + Money.formatUsd(cy.creditExpensesCents()));
-        lblCycleProj.setText(Money.formatUsd(cy.projectedNetSavingsCents()));
-        lblCycleProj.setForeground(cy.projectedNetSavingsCents() >= 0 ? BankingTheme.EMERALD : BankingTheme.RED);
-        if (cy.elapsedDays() < 4) {
-            lblCycleProjSub.setText("Saldo restante (" + cy.savingsCapacityPct() + "%) · Ritmo desde día 4");
+        RealSavingsMetrics rsm = ctx.analytics.getRealSavingsMetrics(today);
+        lblCycleProj.setText(Money.formatUsd(rsm.realSavedMonthCents()));
+        lblCycleProj.setForeground(rsm.realSavedMonthCents() > 0 ? BankingTheme.EMERALD : BankingTheme.MUTED);
+        if (rsm.realisticMonthlyProjectionCents() > 0) {
+            lblCycleProjSub.setText("Ritmo real: ~" + Money.formatUsd(rsm.realisticMonthlyProjectionCents()) + "/mes (Metas)");
         } else {
-            lblCycleProjSub.setText("A ritmo de " + Money.formatUsd(cy.dailyBurnCents()) + "/día al cierre");
+            lblCycleProjSub.setText("Sin aportes aún a Metas este mes");
         }
 
         int pct = cy.totalIncomeCents() > 0 ? (int) Math.min(100, Math.round((cy.totalExpensesCents() * 100.0) / cy.totalIncomeCents())) : 0;
@@ -343,6 +370,7 @@ public final class DashboardPanel extends JPanel {
             String sign = "expense".equals(t.txType()) ? "-" : "transfer".equals(t.txType()) ? "→ " : "+";
             String label = !t.description().isBlank() ? t.description() : (!t.items().isEmpty() ? t.items().get(0).productName() : t.category());
             recentModel.addRow(new Object[]{
+                    t.id(),
                     t.occurredAt().replace("T", " ").substring(0, Math.min(16, t.occurredAt().length())),
                     label, t.category(),
                     t.accountName() + (!t.targetAccountName().isBlank() ? " → " + t.targetAccountName() : ""),
