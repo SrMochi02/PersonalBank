@@ -1,8 +1,21 @@
 ﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$jdkBin = 'C:\Program Files\Java\jdk-21.0.11\bin'
-$javac = if (Test-Path "$jdkBin\javac.exe") { "$jdkBin\javac.exe" } else { 'javac' }
-$java  = if (Test-Path "$jdkBin\java.exe")  { "$jdkBin\java.exe" }  else { 'java' }
+
+function Resolve-JdkBin {
+    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\javac.exe'))) {
+        return (Join-Path $env:JAVA_HOME 'bin')
+    }
+    $found = Get-ChildItem 'C:\Program Files\Java' -Directory -Filter 'jdk-21*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if ($found -and (Test-Path (Join-Path $found.FullName 'bin\javac.exe'))) {
+        return (Join-Path $found.FullName 'bin')
+    }
+    return ''
+}
+
+$jdkBin = Resolve-JdkBin
+$javac = if ($jdkBin) { Join-Path $jdkBin 'javac.exe' } else { 'javac' }
+$java  = if ($jdkBin) { Join-Path $jdkBin 'java.exe' }  else { 'java' }
 
 $outMain = Join-Path $root 'out\main'
 $outTest = Join-Path $root 'out\test'

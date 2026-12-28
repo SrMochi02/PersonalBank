@@ -1,10 +1,22 @@
 ﻿$ErrorActionPreference = 'Stop'
 $desktopDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectRoot = Split-Path -Parent $desktopDir
-$jdkBin = 'C:\Program Files\Java\jdk-21.0.11\bin'
 
-$jarExe      = "$jdkBin\jar.exe"
-$jpackageExe = "$jdkBin\jpackage.exe"
+function Resolve-JdkBin {
+    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\jpackage.exe'))) {
+        return (Join-Path $env:JAVA_HOME 'bin')
+    }
+    $found = Get-ChildItem 'C:\Program Files\Java' -Directory -Filter 'jdk-21*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if ($found -and (Test-Path (Join-Path $found.FullName 'bin\jpackage.exe'))) {
+        return (Join-Path $found.FullName 'bin')
+    }
+    return ''
+}
+
+$jdkBin      = Resolve-JdkBin
+$jarExe      = if ($jdkBin) { Join-Path $jdkBin 'jar.exe' } else { 'jar' }
+$jpackageExe = if ($jdkBin) { Join-Path $jdkBin 'jpackage.exe' } else { 'jpackage' }
 
 # 1. Compilar y correr todas las pruebas automatizadas
 & (Join-Path $desktopDir 'build.ps1')
@@ -21,13 +33,13 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Copy-Item (Join-Path $desktopDir 'lib\*.jar') $stageDir
 
-# 3. Usar el ícono oficial del proyecto (bovedalocal.ico multi-resolución)
+# 3. Usar el ícono oficial del proyecto (multi-resolución)
 $icoPath = Join-Path $desktopDir 'src\main\resources\icons\bovedalocal.ico'
 if (-not (Test-Path $icoPath)) {
-    $icoPath = Join-Path $projectRoot 'bovedalocal_app_icon_package\desktop\bovedalocal.ico'
+    $icoPath = Join-Path $projectRoot 'assets\branding\desktop\bovedalocal.ico'
 }
 
-# 4. Empaquetar aplicación Windows nativa SIN consola (PersonalBank.exe v1.5.0)
+# 4. Empaquetar aplicación Windows nativa SIN consola (PersonalBank.exe v1.7.0)
 $releaseRoot = Join-Path $projectRoot 'release'
 $appOutDir = Join-Path $releaseRoot 'PersonalBank'
 $tempDest = Join-Path $env:TEMP 'personalbank-jpackage-out'

@@ -1,62 +1,88 @@
-# PersonalBank — ERP Financiero Personal Offline-First (Java 21 Desktop + Flutter Android)
+# PersonalBank — Finanzas Personales Offline-First (PC + Android)
 
-> **🤖 Proyecto 100% hecho con Inteligencia Artificial (IA)**  
-> Toda la arquitectura, diseño visual, código fuente (**Java 21** y **Flutter/Dart**), pruebas automatizadas y empaquetado de **PersonalBank** fueron creados **100% con IA**.  
-> *(Nota sobre privacidad: la aplicación en ejecución es **100% determinista y offline-first**, no envía tus datos financieros a ningún servidor ni utiliza modelos de IA en tiempo de ejecución).*
+![Release](https://img.shields.io/badge/release-v1.7.0-0071E3?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-248A3D?style=flat-square)
+![100%25%20IA](https://img.shields.io/badge/desarrollado-100%25%20con%20IA-5856D6?style=flat-square)
+![Sin%20Fines%20de%20Lucro](https://img.shields.io/badge/proyecto-personal%20sin%20fines%20de%20lucro-1C1C1E?style=flat-square)
+![Offline--First](https://img.shields.io/badge/privacidad-100%25%20offline%20%7C%20sin%20nube-248A3D?style=flat-square)
 
----
-
-## ¿Qué es PersonalBank?
-
-**PersonalBank** es un sistema de finanzas personales con estética limpia tipo Apple Wallet y rigor contable bancario, diseñado para controlar flujo de caja real en ciclos **mensuales, quincenales (incluso asimétricos) o catorcenales**, aislar **gastos hormiga**, gestionar **Metas de ahorro** con múltiples objetivos dentro de una sola cuenta y comparar precios de canasta básica en supermercados locales.
-
-- **Escritorio Nativo PC (`desktop-java/`)**: **Java 21 LTS** + Swing (tema Apple Soft-White) + **SQLite JDBC** (modo WAL) + servidor embebido LAN HTTP y descubrimiento UDP (`8788`). Empaquetable a ejecutable nativo `PersonalBank.exe` sin ventana de consola (`jpackage`).
-- **Móvil Android (`mobile-flutter/`)**: **Flutter + SQLite (`sqflite`)** con diseño minimalista estilo iOS, operación **100% offline-first** y sincronización delta en red local (Wi-Fi de casa) usando `UUIDv7 + HLC + tombstones`.
+> **Proyecto personal sin fines de lucro · Creado 100% con Inteligencia Artificial (IA)**  
+> **PersonalBank** es una iniciativa personal, gratuita y de código abierto (Licencia MIT), sin fines comerciales, sin anuncios y sin suscripciones. Todo el diseño, arquitectura, código fuente (**Java 21** y **Flutter/Dart**), pruebas automatizadas y empaquetado fueron construidos **100% con IA**.  
+> *(En tiempo de ejecución, la aplicación es **100% determinista y offline-first**: no utiliza IA ni envía tus datos financieros a internet ni a servidores externos).*
 
 ---
 
-## Módulos principales
+## ¿Para qué sirve PersonalBank? (Qué uso le puedes dar)
 
-1. **Perfil Financiero y Salarios Flexibles (160+ monedas ISO 4217)**:
-   - Soporte para ciclos **mensual**, **quincenal** (incluyendo quincenas desiguales) y **catorcenal (14 días)**.
-   - Historial de salario base editable + **Bonos / Ingresos Extraordinarios** auditados.
-   - Conversor multimoneda con caché offline en SQLite.
-2. **Cuentas Separadas y Libro Mayor (Ledger)**:
-   - Separación estricta entre **Efectivo**, **Débito**, **Crédito** (límite, deuda y disponible aparte) y **Ahorros**.
-   - Transferencias internas (retiros de efectivo / pagos de tarjeta) que no inflan el gasto real.
-   - Etiqueta explícita de **Gasto Hormiga** y desglose por ítem.
-3. **Metas (Cuentas de Ahorro con Múltiples Objetivos)**:
-   - Lleva tus cuentas de ahorro aparte de tu efectivo/débito diario.
-   - Crea **múltiples metas dentro de una misma cuenta de ahorro**, asignando aportes a cada objetivo y viendo siempre tu saldo libre sin asignar.
-4. **Análisis Determinista**:
-   - Capacidad de ahorro semanal y mensual, **ahorro neto proyectado**, **Top 3 categorías excedidas** contra presupuesto y listado candidato de gastos a recortar.
-5. **Catálogo Manual de Productos (CRUD) y Comparador de Canasta**:
-   - Registro manual de productos, precios, supermercados y respaldo/importación **CSV** (sin web scraping).
-6. **Sincronización LAN Privada (PC ↔ Android) y Multi-Perfil en Android**:
-   - Sin nube ni cuentas externas: sincronización directa en tu Wi-Fi doméstico protegida por **PIN de 6 dígitos**, con visor humano de diferencias ante ediciones simultáneas.
-   - **Perfiles independientes en el mismo celular**: permite crear y alternar entre perfiles de distintas personas con bases SQLite y configuraciones 100% aisladas.
+Cualquier persona puede usar **PersonalBank** en su PC con Windows y en su teléfono Android para:
+
+1. **Controlar su quincena, catorcena o mes real:** registrar cuánto cobra en cada pago (incluso si una quincena es diferente a la otra), cuánto lleva gastado y cuánto le queda realmente disponible cada día.
+2. **Detectar y frenar gastos hormiga:** marcar y aislar pequeñas compras repetitivas (cafés, snacks, antojos) que silenciosamente consumen una gran parte del ingreso.
+3. **Separar cuentas con rigor bancario:** llevar aparte **Efectivo**, **Débito**, **Tarjeta de Crédito** (límite, deuda y disponible) y **Ahorros**, de modo que sacar efectivo de tu tarjeta o pagar tu crédito no distorsione tus gastos reales.
+4. **Ahorrar para múltiples metas en una misma cuenta:** crear varias metas (emergencias, tecnología, estudios, viajes) dentro de una sola cuenta de ahorro y ver el porcentaje real de cumplimiento de cada meta por separado al depositarle.
+5. **Analizar sus gastos y saber exactamente qué recortar:** ejecutar en cualquier momento (recomendado al cierre de quincena o fin de mes) un análisis determinista que revisa todos tus gastos y te muestra en qué rubros puedes reducir consumo y cuánto ahorro extra lograrías.
+6. **Comparar precios de supermercado:** llevar tu propio catálogo manual de productos y precios por tienda (con respaldo CSV) para saber dónde te sale más barata tu compra antes de ir al súper.
+7. **Llevar finanzas de más de una persona en el mismo celular:** crear perfiles independientes en Android (por ejemplo, personal, pareja, familiar o negocio) con bases de datos 100% separadas.
 
 ---
 
-## Privacidad y Seguridad del Repositorio
+## ¿Qué beneficios obtienes?
 
-Este repositorio incluye un `.gitignore` estricto que excluye automáticamente cualquier base de datos local (`*.db`, `data/`, `desktop-java/data/`), configuración de dispositivo (`device_config.json`), rutas locales (`local.properties`, `.idea/`), llaves/credenciales y binarios compilados (`release/`).
+- **100% gratis y sin fines de lucro:** sin planes premium, sin muros de pago, sin publicidad y sin recopilar tu información.
+- **Privacidad total (cero nube):** tus finanzas viven únicamente en SQLite dentro de tu PC y tu teléfono. Nadie más tiene acceso a tus cuentas, ingresos ni gastos.
+- **Funciona sin internet:** registra gastos en la calle sin datos móviles y sin tener la PC encendida.
+- **Sincronización privada en tu Wi-Fi (LAN):** al volver a casa, sincroniza tu Android y tu PC directamente por tu red local con PIN de 6 dígitos (cero duplicados y visor humano si editaste lo mismo en ambos lados).
+- **Ahorro real, sin cifras infladas:** el cálculo de ahorro se basa en lo que de verdad apartas en tus **Metas / Ahorros**, no en suponer que todo el dinero sin gastar del mes es ahorro.
+- **Multimoneda global (160+ monedas ISO 4217):** funciona con la moneda de tu país e incluye conversor con tasas en caché offline.
+- **En evolución continua:** esta es la **Release Oficial v1.7.0**, y el proyecto seguirá recibiendo mejoras y nuevas actualizaciones.
 
 ---
 
-## Compilar y ejecutar desde código fuente
+## Arquitectura y estructura del proyecto
+
+```text
+PersonalBank/
+├── desktop-java/            # App nativa Windows/Escritorio (Java 21 LTS + Swing + SQLite + LAN HTTP/UDP)
+│   ├── src/main/java/       # Núcleo financiero, SQLite WAL, Sync LAN y UI Apple Soft-White
+│   ├── src/test/java/       # 13 pruebas automatizadas deterministas
+│   ├── lib/                 # SQLite JDBC + SLF4J
+│   ├── build.bat            # Compila y ejecuta todas las pruebas
+│   ├── run-desktop.bat      # Ejecuta la app de escritorio en desarrollo
+│   └── package-exe.bat      # Empaqueta PersonalBank.exe nativo (sin terminal) vía jpackage
+├── mobile-flutter/          # App nativa Android (Flutter + Dart + SQLite sqflite)
+│   ├── lib/                 # Modelos, SQLite multi-perfil, servicios offline-first y UI estilo iOS
+│   └── test/                # Pruebas de arranque, navegación y cambio de perfiles
+├── assets/branding/         # Íconos vectoriales y multi-resolución (Windows, Android, iOS)
+├── Abrir-PersonalBank.bat   # Acceso directo local para abrir release/PersonalBank/PersonalBank.exe
+├── CHANGELOG.md             # Historial de versiones
+├── LICENSE                  # Licencia MIT
+└── README.md
+```
+
+---
+
+## Descarga rápida (Release Oficial v1.7.0)
+
+Si solo quieres usar **PersonalBank** sin compilar código, descarga los archivos de la pestaña [**Releases**](https://github.com/SrMochi02/PersonalBank/releases):
+
+- **Windows (PC):** descarga `PersonalBank-v1.7.0-Windows-x64.zip`, descomprímelo y abre `PersonalBank.exe` *(no requiere instalar Java ni abre ventanas de consola)*.
+- **Android:** descarga e instala `PersonalBank-v1.7.0-Android.apk`.
+
+---
+
+## Compilar desde código fuente
 
 ### 1. App de Escritorio PC (`desktop-java/`)
 Requisitos: **JDK 21 LTS**.
 
 ```powershell
-# Compilar y ejecutar las 12 pruebas automatizadas
+# Compilar y ejecutar las 13 pruebas automatizadas
 .\desktop-java\build.bat
 
 # Ejecutar en modo desarrollo
 .\desktop-java\run-desktop.bat
 
-# Generar ejecutable nativo Windows (sin terminal): release\PersonalBank\PersonalBank.exe
+# Generar ejecutable nativo Windows (sin consola): release\PersonalBank\PersonalBank.exe
 .\desktop-java\package-exe.bat
 ```
 
@@ -72,7 +98,21 @@ flutter build apk --release
 
 ---
 
-## Cómo sincronizar PC y Android en tu Wi-Fi
+## Sincronización LAN (PC ↔ Android)
 
-1. Abre **PersonalBank** en tu PC (inicia automáticamente el servidor LAN y el beacon UDP `8788`).
-2. En **PersonalBank Android** (en el mismo Wi-Fi), ve a **Sync y Perfil** → **Descubrir PC en Wi-Fi** → escribe el **PIN de 6 dígitos** que aparece en tu PC → **Sincronizar Ahora**.
+1. Abre **PersonalBank** en tu PC (inicia automáticamente el servidor LAN y el descubrimiento UDP `8788`).
+2. En **PersonalBank Android** conectado al mismo Wi-Fi, abre **Sync y Perfil** → **Descubrir PC en mi Wi-Fi** → ingresa el **PIN de 6 dígitos** que aparece en tu PC → **Sincronizar Ahora**.
+
+---
+
+## Próximas actualizaciones (Roadmap)
+
+- Exportación de reportes mensuales a PDF / Excel.
+- Plantillas de gastos fijos recurrentes (alquiler, servicios, transporte).
+- Mejoras continuas en el motor determinista de recomendaciones de ahorro y UX móvil/escritorio.
+
+---
+
+## Licencia
+
+Distribuido bajo la licencia **MIT** — consulta [LICENSE](LICENSE). Uso libre, gratuito y sin fines de lucro.

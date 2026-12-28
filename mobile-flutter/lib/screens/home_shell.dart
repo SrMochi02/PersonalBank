@@ -2349,7 +2349,7 @@ class _HomeShellState extends State<HomeShell> {
               decoration: InputDecoration(labelText: 'Monto (${Money.activeCode})', prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
-            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Producto o concepto', hintText: 'Ej. Churro, pasaje, café…')),
+            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Producto o concepto', hintText: 'Ej. Café, almuerzo, transporte…')),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: accs.any((a) => a['id'] == accId) ? accId : null,

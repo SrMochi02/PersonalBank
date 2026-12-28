@@ -2,8 +2,13 @@
 setlocal
 cd /d "%~dp0"
 
-set "JAVA_EXE=C:\Program Files\Java\jdk-21.0.11\bin\java.exe"
-if not exist "%JAVA_EXE%" set "JAVA_EXE=java"
+set "JAVA_EXE=java"
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA_EXE=%JAVA_HOME%\bin\java.exe"
+if "%JAVA_EXE%"=="java" (
+    for /d %%D in ("C:\Program Files\Java\jdk-21*") do (
+        if exist "%%~fD\bin\java.exe" set "JAVA_EXE=%%~fD\bin\java.exe"
+    )
+)
 
 if not exist "%~dp0out\main\com\bovedalocal\Main.class" (
     call "%~dp0build.bat"
