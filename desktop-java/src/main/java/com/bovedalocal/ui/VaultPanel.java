@@ -56,7 +56,7 @@ public final class VaultPanel extends JPanel {
 
         // 1. HERO
         JPanel hero = BankingTheme.card(new BorderLayout(0, 12));
-        JPanel heroHead = new JPanel(new BorderLayout());
+        JPanel heroHead = new JPanel(new BorderLayout(12, 0));
         heroHead.setOpaque(false);
         JPanel hLeft = new JPanel(new GridLayout(2, 1, 0, 2));
         hLeft.setOpaque(false);
@@ -74,7 +74,7 @@ public final class VaultPanel extends JPanel {
         hBtns.add(btnNewPot);
         hBtns.add(btnDeposit);
         hBtns.add(btnWithdraw);
-        heroHead.add(hLeft, BorderLayout.WEST);
+        heroHead.add(hLeft, BorderLayout.CENTER);
         heroHead.add(hBtns, BorderLayout.EAST);
         hero.add(heroHead, BorderLayout.NORTH);
 
@@ -100,9 +100,9 @@ public final class VaultPanel extends JPanel {
         topSplit.setOpaque(false);
 
         JPanel potsCard = BankingTheme.card(new BorderLayout(0, 10));
-        JPanel pHead = new JPanel(new BorderLayout());
+        JPanel pHead = new JPanel(new BorderLayout(10, 0));
         pHead.setOpaque(false);
-        pHead.add(BankingTheme.sectionTitle(I18n.t("goals.my_accounts")), BorderLayout.WEST);
+        pHead.add(BankingTheme.sectionTitle(I18n.t("goals.my_accounts")), BorderLayout.CENTER);
         JPanel pBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         pBtns.setOpaque(false);
         JButton btnEditPot = BankingTheme.secondaryButton(I18n.t("app.edit"));
@@ -139,12 +139,16 @@ public final class VaultPanel extends JPanel {
         topSplit.add(potsCard);
 
         JPanel goalsCard = BankingTheme.card(new BorderLayout(0, 8));
-        JPanel gTop = new JPanel(new BorderLayout(0, 4));
+        JPanel gTop = new JPanel(new BorderLayout(0, 6));
         gTop.setOpaque(false);
-        JPanel gHead = new JPanel(new BorderLayout());
-        gHead.setOpaque(false);
-        gHead.add(lblGoalsTitle, BorderLayout.WEST);
-        JPanel gBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JPanel gText = new JPanel(new GridLayout(2, 1, 0, 2));
+        gText.setOpaque(false);
+        lblGoalsTitle.setMinimumSize(new Dimension(0, 22));
+        lblGoalsSummary.setMinimumSize(new Dimension(0, 18));
+        gText.add(lblGoalsTitle);
+        gText.add(lblGoalsSummary);
+
+        JPanel gBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         gBtns.setOpaque(false);
         JButton btnNewGoal = BankingTheme.primaryButton(I18n.t("goals.btn_new_goal"));
         btnNewGoal.addActionListener(e -> openGoalDialog(getSelectedPot(), null));
@@ -158,13 +162,13 @@ public final class VaultPanel extends JPanel {
         gBtns.add(btnAllocFree);
         gBtns.add(btnEditGoal);
         gBtns.add(btnDelGoal);
-        gHead.add(gBtns, BorderLayout.EAST);
-        gTop.add(gHead, BorderLayout.NORTH);
-        gTop.add(lblGoalsSummary, BorderLayout.SOUTH);
+        gTop.add(gText, BorderLayout.NORTH);
+        gTop.add(gBtns, BorderLayout.SOUTH);
         goalsCard.add(gTop, BorderLayout.NORTH);
 
         goalsListPanel.setLayout(new BoxLayout(goalsListPanel, BoxLayout.Y_AXIS));
         goalsListPanel.setBackground(BankingTheme.CARD);
+        goalsListPanel.setBorder(new EmptyBorder(0, 0, 0, 6));
         JScrollPane goalsScroll = new JScrollPane(goalsListPanel);
         goalsScroll.setBorder(null);
         goalsScroll.getViewport().setBackground(BankingTheme.CARD);
@@ -541,7 +545,9 @@ public final class VaultPanel extends JPanel {
             goalsListPanel.repaint();
             return;
         }
-        lblGoalsTitle.setText(I18n.tf("goals.of_account", pot.name()));
+        String fullTitle = I18n.tf("goals.of_account", pot.name());
+        lblGoalsTitle.setText(fullTitle);
+        lblGoalsTitle.setToolTipText(fullTitle);
         if (pot.goals().isEmpty()) {
             selectedGoalId = null;
             lblGoalsSummary.setText(I18n.tf("goals.summary_no_goals", Money.formatUsd(pot.currentBalanceCents())));
@@ -604,7 +610,7 @@ public final class VaultPanel extends JPanel {
                 g.allocatedCents() > 0 ? BankingTheme.EMERALD : BankingTheme.MUTED
         );
         nameBox.add(modeTag);
-        rowTop.add(nameBox, BorderLayout.WEST);
+        rowTop.add(nameBox, BorderLayout.CENTER);
 
         JLabel pctPill = BankingTheme.statusPill(
                 completed ? "100% ✓" : formatPct(g.progressPct()),
