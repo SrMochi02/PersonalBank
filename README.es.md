@@ -10,6 +10,7 @@
 ![100%25%20IA](https://img.shields.io/badge/desarrollado-100%25%20con%20IA-5856D6?style=flat-square)
 ![Sin%20Fines%20de%20Lucro](https://img.shields.io/badge/proyecto-personal%20sin%20fines%20de%20lucro-1C1C1E?style=flat-square)
 ![Offline--First](https://img.shields.io/badge/privacidad-100%25%20offline%20%7C%20sin%20nube-248A3D?style=flat-square)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Apoyo%20Opcional-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/srmochi)
 
 > **Proyecto personal sin fines de lucro · Creado 100% con Inteligencia Artificial (IA)**  
 > **PersonalBank** es una iniciativa personal, gratuita y de código abierto (Licencia MIT), sin fines comerciales, sin anuncios y sin suscripciones. Todo el diseño, arquitectura, código fuente (**Java 21** y **Flutter/Dart**), pruebas automatizadas y empaquetado fueron construidos **100% con IA**.  
@@ -121,6 +122,15 @@ flutter build apk --release
 - Plantillas de gastos fijos recurrentes (alquiler, servicios, transporte).
 - Más idiomas (Portugués, Francés, etc.) sobre la arquitectura i18n introducida en v1.8.0.
 - Mejoras continuas en el motor determinista de recomendaciones de ahorro y UX móvil/escritorio.
+
+---
+
+## Apoya el Proyecto (100% Opcional)
+
+**PersonalBank es y siempre será 100% gratuito, código abierto (MIT), sin anuncios y sin suscripciones.**  
+Si la app te ayudó a ordenar tus finanzas o ahorrar dinero y te nace invitarme un café (o apoyar el pago único de $25 para publicarla gratis en Google Play Store), cualquier apoyo voluntario se agradece muchísimo — sin ningún compromiso:
+
+[![Apoyar en Ko-fi](https://img.shields.io/badge/Inv%C3%ADtame%20un%20caf%C3%A9%20en-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/srmochi)
 
 ---
 
