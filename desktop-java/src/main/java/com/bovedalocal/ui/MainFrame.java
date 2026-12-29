@@ -27,6 +27,7 @@ public final class MainFrame extends JFrame {
     private JLabel lblSidebarUser;
     private JLabel lblSidebarPin;
     private JLabel lblBrandSub;
+    private JPanel sidebarAvatarHolder;
 
     private DashboardPanel dashboardPanel;
     private VaultPanel vaultPanel;
@@ -34,6 +35,7 @@ public final class MainFrame extends JFrame {
     private AnalyticsPanel analyticsPanel;
     private ProductsPanel productsPanel;
     private SyncProfilePanel syncProfilePanel;
+    private SettingsPanel settingsPanel;
 
     private String currentViewKey = "dashboard";
 
@@ -62,6 +64,7 @@ public final class MainFrame extends JFrame {
 
         ctx.addRefreshListener(this::refreshAll);
         I18n.addLanguageListener(() -> SwingUtilities.invokeLater(this::buildUiTree));
+        BankingTheme.addThemeListener(() -> SwingUtilities.invokeLater(this::buildUiTree));
 
         Profile prof = ctx.ledger.getProfile();
         if (prof == null || !prof.onboardingCompleted()) {
@@ -84,6 +87,8 @@ public final class MainFrame extends JFrame {
         lblSidebarUser = new JLabel("—");
         lblSidebarPin = BankingTheme.mutedLabel("PIN LAN: —");
         lblBrandSub = BankingTheme.mutedLabel(I18n.t("app.finance") + " · USD");
+        sidebarAvatarHolder = new JPanel(new BorderLayout());
+        sidebarAvatarHolder.setOpaque(false);
 
         dashboardPanel = new DashboardPanel(ctx, this::openBonusDialog);
         vaultPanel = new VaultPanel(ctx);
@@ -91,6 +96,7 @@ public final class MainFrame extends JFrame {
         analyticsPanel = new AnalyticsPanel(ctx);
         productsPanel = new ProductsPanel(ctx);
         syncProfilePanel = new SyncProfilePanel(ctx);
+        settingsPanel = new SettingsPanel(ctx, this::refreshSidebarAvatar);
 
         contentCards.setBackground(BankingTheme.BG);
         contentCards.add(dashboardPanel, "dashboard");
@@ -99,6 +105,7 @@ public final class MainFrame extends JFrame {
         contentCards.add(analyticsPanel, "analytics");
         contentCards.add(productsPanel, "products");
         contentCards.add(syncProfilePanel, "sync");
+        contentCards.add(settingsPanel, "settings");
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(BankingTheme.BG);
@@ -124,6 +131,7 @@ public final class MainFrame extends JFrame {
             case "analytics" -> I18n.t("nav.analytics");
             case "products" -> I18n.t("nav.products");
             case "sync" -> I18n.t("nav.sync");
+            case "settings" -> I18n.t("nav.settings");
             default -> I18n.t("nav.dashboard");
         };
     }
@@ -135,6 +143,7 @@ public final class MainFrame extends JFrame {
             case "analytics" -> I18n.t("nav.sub.analytics");
             case "products" -> I18n.t("nav.sub.products");
             case "sync" -> I18n.t("nav.sub.sync");
+            case "settings" -> I18n.t("nav.sub.settings");
             default -> I18n.t("nav.sub.dashboard");
         };
     }
@@ -179,12 +188,29 @@ public final class MainFrame extends JFrame {
         navWrap.add(Box.createVerticalStrut(4));
         addNavBtn(navWrap, "products", I18n.t("nav.products"));
         addNavBtn(navWrap, "sync", I18n.t("nav.sync"));
+        addNavBtn(navWrap, "settings", I18n.t("nav.settings"));
 
         sb.add(navWrap, BorderLayout.CENTER);
 
-        // Footer: perfil + selector rápido de idioma ES / EN
+        // Footer: controles rápidos (Claro/Oscuro + ES/EN) + tarjeta de perfil con avatar local
         JPanel footWrap = new JPanel(new BorderLayout(0, 8));
         footWrap.setOpaque(false);
+
+        JPanel quickToggles = new JPanel(new GridLayout(2, 1, 0, 6));
+        quickToggles.setOpaque(false);
+
+        JPanel themeRow = new JPanel(new GridLayout(1, 2, 6, 0));
+        themeRow.setOpaque(false);
+        BankingTheme.AppleButton btnLight = BankingTheme.isDarkMode()
+                ? BankingTheme.secondaryButton(I18n.t("set.theme_light_short"))
+                : BankingTheme.primaryButton(I18n.t("set.theme_light_short"));
+        BankingTheme.AppleButton btnDark = BankingTheme.isDarkMode()
+                ? BankingTheme.primaryButton(I18n.t("set.theme_dark_short"))
+                : BankingTheme.secondaryButton(I18n.t("set.theme_dark_short"));
+        btnLight.addActionListener(e -> BankingTheme.setDarkMode(false));
+        btnDark.addActionListener(e -> BankingTheme.setDarkMode(true));
+        themeRow.add(btnLight);
+        themeRow.add(btnDark);
 
         JPanel langRow = new JPanel(new GridLayout(1, 2, 6, 0));
         langRow.setOpaque(false);
@@ -194,14 +220,26 @@ public final class MainFrame extends JFrame {
         btnEn.addActionListener(e -> I18n.setLang("en"));
         langRow.add(btnEs);
         langRow.add(btnEn);
-        footWrap.add(langRow, BorderLayout.NORTH);
 
-        JPanel foot = BankingTheme.card(new GridLayout(2, 1, 0, 3));
-        foot.setBorder(new EmptyBorder(12, 14, 12, 14));
+        quickToggles.add(themeRow);
+        quickToggles.add(langRow);
+        footWrap.add(quickToggles, BorderLayout.NORTH);
+
+        JPanel foot = BankingTheme.card(new BorderLayout(10, 0));
+        foot.setBorder(new EmptyBorder(10, 12, 10, 12));
+        foot.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        foot.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) { selectView("settings"); }
+        });
+        sidebarAvatarHolder.setPreferredSize(new Dimension(38, 38));
+        foot.add(sidebarAvatarHolder, BorderLayout.WEST);
+        JPanel footText = new JPanel(new GridLayout(2, 1, 0, 2));
+        footText.setOpaque(false);
         lblSidebarUser.setFont(BankingTheme.FONT_BOLD);
         lblSidebarUser.setForeground(BankingTheme.TEXT);
-        foot.add(lblSidebarUser);
-        foot.add(lblSidebarPin);
+        footText.add(lblSidebarUser);
+        footText.add(lblSidebarPin);
+        foot.add(footText, BorderLayout.CENTER);
         footWrap.add(foot, BorderLayout.SOUTH);
 
         sb.add(footWrap, BorderLayout.SOUTH);
@@ -274,7 +312,7 @@ public final class MainFrame extends JFrame {
             if (active) {
                 b.setPalette(BankingTheme.CARD, BankingTheme.CARD, BankingTheme.ACCENT);
             } else {
-                b.setPalette(new Color(0, 0, 0, 0), new Color(0xE2, 0xE2, 0xEA), BankingTheme.MUTED);
+                b.setPalette(new Color(0, 0, 0, 0), BankingTheme.NAV_HOVER, BankingTheme.MUTED);
             }
         }
     }
@@ -287,18 +325,30 @@ public final class MainFrame extends JFrame {
         new TransferDialog(this, ctx).setVisible(true);
     }
 
+    private void refreshSidebarAvatar() {
+        if (sidebarAvatarHolder == null) return;
+        sidebarAvatarHolder.removeAll();
+        Profile p = ctx.ledger.getProfile();
+        var img = BankingTheme.loadLocalAvatar(ctx.dataDir);
+        sidebarAvatarHolder.add(BankingTheme.avatarComponent(img, p != null ? p.name() : "P", 38), BorderLayout.CENTER);
+        sidebarAvatarHolder.revalidate();
+        sidebarAvatarHolder.repaint();
+    }
+
     public void refreshAll() {
         Profile p = ctx.ledger.getProfile();
         String curr = p != null ? p.currency() : com.bovedalocal.model.Money.getActiveCurrencyCode();
-        lblSidebarUser.setText(p != null ? p.name() : I18n.t("app.unconfigured"));
+        lblSidebarUser.setText(p != null ? p.displayName() : I18n.t("app.unconfigured"));
         lblBrandSub.setText(I18n.t("app.finance") + " · " + curr);
         lblSidebarPin.setText("PIN LAN: " + ctx.deviceConfig.pairingToken());
         lblLanBadge.setText("LAN · " + ctx.lanServer.getLanUrl().replace("http://", ""));
+        refreshSidebarAvatar();
         dashboardPanel.refresh();
         vaultPanel.refresh();
         ledgerPanel.refresh();
         analyticsPanel.refresh();
         productsPanel.refresh();
         syncProfilePanel.refresh();
+        settingsPanel.refresh();
     }
 }

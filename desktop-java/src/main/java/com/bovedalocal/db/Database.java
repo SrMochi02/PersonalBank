@@ -38,6 +38,9 @@ public final class Database {
                 onboarding_completed INTEGER NOT NULL DEFAULT 0,
                 monthly_salary_cents INTEGER NOT NULL DEFAULT 0,
                 first_half_salary_cents INTEGER NOT NULL DEFAULT 0,
+                full_name TEXT NOT NULL DEFAULT '',
+                birth_date TEXT NOT NULL DEFAULT '',
+                age INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_hlc TEXT NOT NULL,
                 device_id TEXT NOT NULL,
@@ -265,6 +268,7 @@ public final class Database {
             }
             migrateLegacyCurrencyCheck(conn);
             migrateProfileSalaryColumns(conn);
+            migrateProfileExtendedColumns(conn);
             migrateVaultGoalColumn(conn);
         } catch (SQLException e) {
             throw new RuntimeException("Error inicializando esquema SQLite", e);
@@ -301,6 +305,25 @@ public final class Database {
         try (Statement st = conn.createStatement()) {
             if (!hasMonthly) st.execute("ALTER TABLE profile ADD COLUMN monthly_salary_cents INTEGER NOT NULL DEFAULT 0;");
             if (!hasFirstHalf) st.execute("ALTER TABLE profile ADD COLUMN first_half_salary_cents INTEGER NOT NULL DEFAULT 0;");
+        }
+    }
+
+    /** Agrega columnas de identidad personal (nombre completo, fecha nacimiento, edad) si no existen. */
+    private void migrateProfileExtendedColumns(Connection conn) throws SQLException {
+        boolean hasFullName = false, hasBirthDate = false, hasAge = false;
+        try (var ps = conn.prepareStatement("PRAGMA table_info(profile)");
+             var rs = ps.executeQuery()) {
+            while (rs.next()) {
+                String col = rs.getString("name");
+                if ("full_name".equals(col)) hasFullName = true;
+                if ("birth_date".equals(col)) hasBirthDate = true;
+                if ("age".equals(col)) hasAge = true;
+            }
+        }
+        try (Statement st = conn.createStatement()) {
+            if (!hasFullName) st.execute("ALTER TABLE profile ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
+            if (!hasBirthDate) st.execute("ALTER TABLE profile ADD COLUMN birth_date TEXT NOT NULL DEFAULT '';");
+            if (!hasAge) st.execute("ALTER TABLE profile ADD COLUMN age INTEGER NOT NULL DEFAULT 0;");
         }
     }
 

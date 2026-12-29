@@ -1,10 +1,12 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:bovedalocal_mobile/core/app_theme.dart';
 import 'package:bovedalocal_mobile/core/i18n.dart';
 import 'package:bovedalocal_mobile/core/models.dart';
 import 'package:bovedalocal_mobile/main.dart';
 import 'package:bovedalocal_mobile/services/boveda_services.dart';
+import 'package:bovedalocal_mobile/services/security_service.dart';
 
 class _FakeRepo extends BovedaRepository {
   final bool hasProfile;
@@ -160,6 +162,9 @@ class _FakeRepo extends BovedaRepository {
 
   @override
   Future<int> pendingOutboxCount() async => 0;
+
+  @override
+  Future<Map<String, int>> getTodayExpensesSummary() async => {'count': 2, 'total_cents': 750, 'ant_cents': 350};
 }
 
 void main() {
@@ -183,7 +188,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resumen'), findsWidgets);
 
-    for (final label in ['Metas', 'Libro', 'Análisis', 'Canasta', 'Sync', 'Resumen']) {
+    for (final label in ['Metas', 'Libro', 'Análisis', 'Canasta', 'Ajustes', 'Resumen']) {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
     }
@@ -260,5 +265,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Asignar a esta Meta'), findsOneWidget);
     expect(find.textContaining('Error visual'), findsNothing);
+  });
+
+  testWidgets('Settings dark mode OLED switch and per-profile PIN lock work cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_lang': 'es', 'app_theme_mode': 'light'});
+    await S.setLang('es');
+    await AppTheme.setMode('light');
+    final repo = _FakeRepo(hasProfile: true);
+    await repo.init();
+
+    // 1. Probar pantalla de Ajustes y cambio a Modo Oscuro iOS
+    await tester.pumpWidget(BovedaLocalApp(repo: repo));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('settings_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('MI PERFIL'), findsOneWidget);
+    expect(find.text('APARIENCIA E IDIOMA'), findsOneWidget);
+
+    await AppTheme.setMode('dark');
+    await tester.pumpAndSettle();
+    expect(AppTheme.mode, ThemeMode.dark);
+    expect(IosPalette.dark.bg, const Color(0xFF000000));
+
+    // 2. Activar PIN en el perfil y verificar que la app bloquea al abrir hasta ingresar el PIN correcto
+    await SecurityService.setCustomPin('default', '4829');
+    final repo2 = _FakeRepo(hasProfile: true);
+    await repo2.init();
+    await tester.pumpWidget(BovedaLocalApp(key: UniqueKey(), repo: repo2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ingresa tu PIN para desbloquear este perfil'), findsOneWidget);
+    for (final d in ['4', '8', '2', '9']) {
+      await tester.tap(find.text(d));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Resumen'), findsWidgets);
+
+    await SecurityService.disableAllLock('default');
+    await AppTheme.setMode('light');
   });
 }

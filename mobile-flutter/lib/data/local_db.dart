@@ -36,7 +36,7 @@ class LocalDatabase {
     final path = p.join(dir, _activeDbFile);
     _instance = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
       },
@@ -55,6 +55,17 @@ class LocalDatabase {
         if (oldVersion < 4) {
           await _createVaultGoalSchema(db);
         }
+        if (oldVersion < 5) {
+          for (final sql in [
+            "ALTER TABLE profile ADD COLUMN full_name TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE profile ADD COLUMN birth_date TEXT NOT NULL DEFAULT ''",
+            'ALTER TABLE profile ADD COLUMN age INTEGER NOT NULL DEFAULT 0',
+          ]) {
+            try {
+              await db.execute(sql);
+            } catch (_) {}
+          }
+        }
       },
       onCreate: (db, version) async {
         await db.execute('''
@@ -68,6 +79,9 @@ class LocalDatabase {
             onboarding_completed INTEGER NOT NULL DEFAULT 0,
             monthly_salary_cents INTEGER NOT NULL DEFAULT 0,
             first_half_salary_cents INTEGER NOT NULL DEFAULT 0,
+            full_name TEXT NOT NULL DEFAULT '',
+            birth_date TEXT NOT NULL DEFAULT '',
+            age INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_hlc TEXT NOT NULL,
             device_id TEXT NOT NULL,

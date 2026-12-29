@@ -26,9 +26,10 @@ public final class Main {
         try {
             Path dataDir = resolvePersistentDataDir();
             I18n.init(dataDir);
+            BankingTheme.init(dataDir);
             DeviceConfig cfg = LanSyncServer.loadOrCreateConfig(dataDir.resolve("device_config.json"));
             Database db = new Database(dataDir.resolve("bovedalocal.db"));
-            AppContext ctx = new AppContext(cfg, db);
+            AppContext ctx = new AppContext(dataDir, cfg, db);
 
             try {
                 ctx.lanServer.start();
@@ -55,6 +56,29 @@ public final class Main {
             SwingUtilities.invokeLater(() -> {
                 try {
                     BankingTheme.applyGlobalLookAndFeel();
+                    if (ctx.hasDesktopPin()) {
+                        boolean ok = false;
+                        while (!ok) {
+                            JPasswordField pf = new JPasswordField(12);
+                            int opt = JOptionPane.showConfirmDialog(
+                                    null,
+                                    new Object[]{I18n.t("sec.pc_prompt"), pf},
+                                    "PersonalBank — " + I18n.t("sec.title"),
+                                    JOptionPane.OK_CANCEL_OPTION,
+                                    JOptionPane.PLAIN_MESSAGE
+                            );
+                            if (opt != JOptionPane.OK_OPTION) {
+                                ctx.lanServer.stop();
+                                System.exit(0);
+                                return;
+                            }
+                            if (ctx.verifyDesktopPin(new String(pf.getPassword()))) {
+                                ok = true;
+                            } else {
+                                JOptionPane.showMessageDialog(null, I18n.t("sec.pin_wrong"), "PersonalBank", JOptionPane.ERROR_MESSAGE);
+                            }
+                        }
+                    }
                     MainFrame frame = new MainFrame(ctx);
                     frame.setVisible(true);
                     frame.toFront();

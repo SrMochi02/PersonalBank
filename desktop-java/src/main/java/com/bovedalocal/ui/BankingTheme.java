@@ -12,42 +12,161 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Sistema de diseño Apple Soft-White (inspirado en macOS Sonoma / Apple Wallet).
- * Blanco cálido sin deslumbramiento (#F5F5F7), tarjetas limpias (#FFFFFF), tipografía jerárquica y cero ruido visual.
+ * Sistema de diseño Apple Soft-White & Apple macOS Dark Mode (cambio en vivo sin reiniciar).
  */
 public final class BankingTheme {
-    // Paleta base Apple Light (descansa la vista)
-    public static final Color BG = new Color(0xF5, 0xF5, 0xF7);           // Alabaster canvas
-    public static final Color SIDEBAR = new Color(0xEE, 0xEE, 0xF2);      // Soft macOS sidebar
-    public static final Color CARD = new Color(0xFF, 0xFF, 0xFF);         // Pure elevated card
-    public static final Color CARD_ALT = new Color(0xF9, 0xF9, 0xFB);     // Subtle nested tint
-    public static final Color INPUT_BG = new Color(0xFF, 0xFF, 0xFF);
-    public static final Color BORDER = new Color(0xE5, 0xE5, 0xEA);       // Hairline divider
-    public static final Color BORDER_STRONG = new Color(0xD2, 0xD2, 0xD7);
+    private static volatile boolean darkMode = false;
+    private static volatile Path themeConfigFile = null;
+    private static final List<Runnable> THEME_LISTENERS = new CopyOnWriteArrayList<>();
 
-    // Tinta legible sin contraste agresivo
-    public static final Color TEXT = new Color(0x1D, 0x1D, 0x1F);         // Apple Charcoal
-    public static final Color MUTED = new Color(0x6E, 0x6E, 0x73);        // Apple Secondary Gray
-    public static final Color SUBTLE = new Color(0x86, 0x86, 0x8B);       // Apple Tertiary Gray
+    // Paleta activa (Light por defecto, mutable en vivo para Dark Mode macOS)
+    public static Color BG = new Color(0xF5, 0xF5, 0xF7);
+    public static Color SIDEBAR = new Color(0xEE, 0xEE, 0xF2);
+    public static Color CARD = new Color(0xFF, 0xFF, 0xFF);
+    public static Color CARD_ALT = new Color(0xF9, 0xF9, 0xFB);
+    public static Color INPUT_BG = new Color(0xFF, 0xFF, 0xFF);
+    public static Color BORDER = new Color(0xE5, 0xE5, 0xEA);
+    public static Color BORDER_STRONG = new Color(0xD2, 0xD2, 0xD7);
+    public static Color TABLE_ALT = new Color(0xFC, 0xFC, 0xFD);
+    public static Color TABLE_GRID = new Color(0xEF, 0xEF, 0xF4);
+    public static Color PROGRESS_TRACK = new Color(0xE8, 0xE8, 0xED);
+    public static Color NAV_HOVER = new Color(0xE2, 0xE2, 0xEA);
 
-    // Acentos semánticos sobrios estilo Apple
-    public static final Color ACCENT = new Color(0x00, 0x71, 0xE3);       // Apple Blue
-    public static final Color ACCENT_SOFT = new Color(0xE8, 0xF2, 0xFF);
-    public static final Color EMERALD = new Color(0x1E, 0x82, 0x4C);      // Apple Finance Green
-    public static final Color EMERALD_SOFT = new Color(0xEA, 0xF7, 0xEE);
-    public static final Color BLUE = new Color(0x00, 0x71, 0xE3);
-    public static final Color AMBER = new Color(0xB2, 0x59, 0x00);        // Warm Amber
-    public static final Color AMBER_SOFT = new Color(0xFF, 0xF4, 0xE5);
-    public static final Color RED = new Color(0xD7, 0x00, 0x15);          // Apple System Red
-    public static final Color RED_SOFT = new Color(0xFD, 0xEC, 0xEC);
-    public static final Color NEUTRAL_BTN = new Color(0xE8, 0xE8, 0xED);
+    public static Color TEXT = new Color(0x1D, 0x1D, 0x1F);
+    public static Color MUTED = new Color(0x6E, 0x6E, 0x73);
+    public static Color SUBTLE = new Color(0x86, 0x86, 0x8B);
+
+    public static Color ACCENT = new Color(0x00, 0x71, 0xE3);
+    public static Color ACCENT_HOVER = new Color(0x00, 0x5E, 0xC4);
+    public static Color ACCENT_SOFT = new Color(0xE8, 0xF2, 0xFF);
+    public static Color EMERALD = new Color(0x1E, 0x82, 0x4C);
+    public static Color EMERALD_SOFT = new Color(0xEA, 0xF7, 0xEE);
+    public static Color EMERALD_HOVER = new Color(0xD8, 0xF0, 0xDF);
+    public static Color BLUE = new Color(0x00, 0x71, 0xE3);
+    public static Color AMBER = new Color(0xB2, 0x59, 0x00);
+    public static Color AMBER_SOFT = new Color(0xFF, 0xF4, 0xE5);
+    public static Color AMBER_HOVER = new Color(0xFF, 0xE8, 0xCC);
+    public static Color RED = new Color(0xD7, 0x00, 0x15);
+    public static Color RED_SOFT = new Color(0xFD, 0xEC, 0xEC);
+    public static Color RED_HOVER = new Color(0xFA, 0xD9, 0xD9);
+    public static Color NEUTRAL_BTN = new Color(0xE8, 0xE8, 0xED);
+    public static Color NEUTRAL_HOVER = new Color(0xDC, 0xDC, 0xE3);
+
+    public static void init(Path dataDir) {
+        if (dataDir == null) return;
+        themeConfigFile = dataDir.resolve("ui_theme.txt");
+        try {
+            if (Files.exists(themeConfigFile)) {
+                String saved = Files.readString(themeConfigFile, StandardCharsets.UTF_8).trim().toLowerCase();
+                applyPalette("dark".equals(saved));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static boolean isDarkMode() {
+        return darkMode;
+    }
+
+    public static void addThemeListener(Runnable listener) {
+        THEME_LISTENERS.add(listener);
+    }
+
+    public static void setDarkMode(boolean dark) {
+        if (dark == darkMode) return;
+        applyPalette(dark);
+        if (themeConfigFile != null) {
+            try {
+                if (themeConfigFile.getParent() != null) Files.createDirectories(themeConfigFile.getParent());
+                Files.writeString(themeConfigFile, dark ? "dark" : "light", StandardCharsets.UTF_8);
+            } catch (Exception ignored) {}
+        }
+        applyGlobalLookAndFeel();
+        for (Runnable r : THEME_LISTENERS) {
+            try { r.run(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static void applyPalette(boolean dark) {
+        darkMode = dark;
+        if (dark) {
+            BG = new Color(0x12, 0x12, 0x14);
+            SIDEBAR = new Color(0x18, 0x18, 0x1C);
+            CARD = new Color(0x1E, 0x1E, 0x22);
+            CARD_ALT = new Color(0x26, 0x26, 0x2C);
+            INPUT_BG = new Color(0x2A, 0x2A, 0x30);
+            BORDER = new Color(0x32, 0x32, 0x3A);
+            BORDER_STRONG = new Color(0x45, 0x45, 0x50);
+            TABLE_ALT = new Color(0x23, 0x23, 0x28);
+            TABLE_GRID = new Color(0x2E, 0x2E, 0x36);
+            PROGRESS_TRACK = new Color(0x2F, 0x2F, 0x38);
+            NAV_HOVER = new Color(0x2A, 0x2A, 0x32);
+
+            TEXT = new Color(0xF5, 0xF5, 0xF7);
+            MUTED = new Color(0xAE, 0xAE, 0xB2);
+            SUBTLE = new Color(0x8E, 0x8E, 0x93);
+
+            ACCENT = new Color(0x0A, 0x84, 0xFF);
+            ACCENT_HOVER = new Color(0x2A, 0x96, 0xFF);
+            ACCENT_SOFT = new Color(0x15, 0x2A, 0x45);
+            EMERALD = new Color(0x30, 0xD1, 0x58);
+            EMERALD_SOFT = new Color(0x13, 0x2E, 0x1D);
+            EMERALD_HOVER = new Color(0x1A, 0x3D, 0x26);
+            BLUE = new Color(0x0A, 0x84, 0xFF);
+            AMBER = new Color(0xFF, 0x9F, 0x0A);
+            AMBER_SOFT = new Color(0x36, 0x25, 0x10);
+            AMBER_HOVER = new Color(0x47, 0x31, 0x15);
+            RED = new Color(0xFF, 0x45, 0x3A);
+            RED_SOFT = new Color(0x38, 0x18, 0x1A);
+            RED_HOVER = new Color(0x4B, 0x20, 0x22);
+            NEUTRAL_BTN = new Color(0x2C, 0x2C, 0x34);
+            NEUTRAL_HOVER = new Color(0x38, 0x38, 0x42);
+        } else {
+            BG = new Color(0xF5, 0xF5, 0xF7);
+            SIDEBAR = new Color(0xEE, 0xEE, 0xF2);
+            CARD = new Color(0xFF, 0xFF, 0xFF);
+            CARD_ALT = new Color(0xF9, 0xF9, 0xFB);
+            INPUT_BG = new Color(0xFF, 0xFF, 0xFF);
+            BORDER = new Color(0xE5, 0xE5, 0xEA);
+            BORDER_STRONG = new Color(0xD2, 0xD2, 0xD7);
+            TABLE_ALT = new Color(0xFC, 0xFC, 0xFD);
+            TABLE_GRID = new Color(0xEF, 0xEF, 0xF4);
+            PROGRESS_TRACK = new Color(0xE8, 0xE8, 0xED);
+            NAV_HOVER = new Color(0xE2, 0xE2, 0xEA);
+
+            TEXT = new Color(0x1D, 0x1D, 0x1F);
+            MUTED = new Color(0x6E, 0x6E, 0x73);
+            SUBTLE = new Color(0x86, 0x86, 0x8B);
+
+            ACCENT = new Color(0x00, 0x71, 0xE3);
+            ACCENT_HOVER = new Color(0x00, 0x5E, 0xC4);
+            ACCENT_SOFT = new Color(0xE8, 0xF2, 0xFF);
+            EMERALD = new Color(0x1E, 0x82, 0x4C);
+            EMERALD_SOFT = new Color(0xEA, 0xF7, 0xEE);
+            EMERALD_HOVER = new Color(0xD8, 0xF0, 0xDF);
+            BLUE = new Color(0x00, 0x71, 0xE3);
+            AMBER = new Color(0xB2, 0x59, 0x00);
+            AMBER_SOFT = new Color(0xFF, 0xF4, 0xE5);
+            AMBER_HOVER = new Color(0xFF, 0xE8, 0xCC);
+            RED = new Color(0xD7, 0x00, 0x15);
+            RED_SOFT = new Color(0xFD, 0xEC, 0xEC);
+            RED_HOVER = new Color(0xFA, 0xD9, 0xD9);
+            NEUTRAL_BTN = new Color(0xE8, 0xE8, 0xED);
+            NEUTRAL_HOVER = new Color(0xDC, 0xDC, 0xE3);
+        }
+    }
 
     // Escala tipográfica limpia
     private static final String FONT_FAMILY = resolveFontFamily();
@@ -199,27 +318,27 @@ public final class BankingTheme {
     }
 
     public static AppleButton primaryButton(String text) {
-        return new AppleButton(text, ACCENT, new Color(0x00, 0x5E, 0xC4), Color.WHITE, 10);
+        return new AppleButton(text, ACCENT, ACCENT_HOVER, Color.WHITE, 10);
     }
 
     public static AppleButton secondaryButton(String text) {
-        return new AppleButton(text, NEUTRAL_BTN, new Color(0xDC, 0xDC, 0xE3), TEXT, 10);
+        return new AppleButton(text, NEUTRAL_BTN, NEUTRAL_HOVER, TEXT, 10);
     }
 
     public static AppleButton emeraldButton(String text) {
-        return new AppleButton(text, EMERALD_SOFT, new Color(0xD8, 0xF0, 0xDF), EMERALD, 10);
+        return new AppleButton(text, EMERALD_SOFT, EMERALD_HOVER, EMERALD, 10);
     }
 
     public static AppleButton amberButton(String text) {
-        return new AppleButton(text, AMBER_SOFT, new Color(0xFF, 0xE8, 0xCC), AMBER, 10);
+        return new AppleButton(text, AMBER_SOFT, AMBER_HOVER, AMBER, 10);
     }
 
     public static AppleButton dangerButton(String text) {
-        return new AppleButton(text, RED_SOFT, new Color(0xFA, 0xD9, 0xD9), RED, 10);
+        return new AppleButton(text, RED_SOFT, RED_HOVER, RED, 10);
     }
 
     public static AppleButton sidebarNavButton(String text) {
-        AppleButton b = new AppleButton(text, new Color(0, 0, 0, 0), new Color(0xE2, 0xE2, 0xEA), MUTED, 10);
+        AppleButton b = new AppleButton(text, new Color(0, 0, 0, 0), NAV_HOVER, MUTED, 10);
         b.setHorizontalAlignment(SwingConstants.LEFT);
         b.setBorder(new EmptyBorder(10, 14, 10, 14));
         return b;
@@ -266,7 +385,7 @@ public final class BankingTheme {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
-            g2.setColor(new Color(0xE8, 0xE8, 0xED));
+            g2.setColor(PROGRESS_TRACK);
             g2.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
             if (value > 0) {
                 int fw = Math.max(h, (int) Math.round(w * (value / 100.0)));
@@ -427,7 +546,7 @@ public final class BankingTheme {
         table.setForeground(TEXT);
         table.setShowVerticalLines(false);
         table.setShowHorizontalLines(true);
-        table.setGridColor(new Color(0xEF, 0xEF, 0xF4));
+        table.setGridColor(TABLE_GRID);
         table.setRowHeight(36);
         table.setIntercellSpacing(new Dimension(0, 1));
         table.setFont(FONT_BODY);
@@ -440,7 +559,10 @@ public final class BankingTheme {
             public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int r, int c) {
                 JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, v, sel, foc, r, c);
                 lbl.setBorder(new EmptyBorder(0, 12, 0, 12));
-                if (!sel) lbl.setBackground(r % 2 == 0 ? CARD : new Color(0xFC, 0xFC, 0xFD));
+                if (!sel) {
+                    lbl.setBackground(r % 2 == 0 ? CARD : TABLE_ALT);
+                    lbl.setForeground(TEXT);
+                }
                 return lbl;
             }
         };
@@ -463,7 +585,7 @@ public final class BankingTheme {
                 lbl.setHorizontalAlignment(SwingConstants.RIGHT);
                 lbl.setFont(FONT_MONO);
                 lbl.setBorder(new EmptyBorder(0, 12, 0, 12));
-                if (!sel) lbl.setBackground(r % 2 == 0 ? CARD : new Color(0xFC, 0xFC, 0xFD));
+                if (!sel) lbl.setBackground(r % 2 == 0 ? CARD : TABLE_ALT);
                 String s = v == null ? "" : String.valueOf(v);
                 if (s.startsWith("+") && !s.endsWith("%")) lbl.setForeground(EMERALD);
                 else if (s.startsWith("-")) lbl.setForeground(RED);
@@ -521,6 +643,74 @@ public final class BankingTheme {
                 } else {
                     g2.setColor(TEXT);
                     g2.fillRoundRect(0, 0, size, size, 10, 10);
+                }
+                g2.dispose();
+            }
+        };
+    }
+
+    /** Carga la foto de perfil local del usuario desde dataDir/avatar.png si existe. */
+    public static BufferedImage loadLocalAvatar(Path dataDir) {
+        if (dataDir == null) return null;
+        try {
+            Path p = dataDir.resolve("avatar.png");
+            if (Files.exists(p)) return ImageIO.read(p.toFile());
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** Copia y recorta en cuadrado 256x256 una imagen local elegida por el usuario a dataDir/avatar.png. */
+    public static void saveLocalAvatar(Path dataDir, File source) throws Exception {
+        if (dataDir == null || source == null || !source.exists()) return;
+        BufferedImage raw = ImageIO.read(source);
+        if (raw == null) throw new IllegalArgumentException("Formato de imagen no soportado (usa PNG o JPG).");
+        int side = Math.min(raw.getWidth(), raw.getHeight());
+        int x = (raw.getWidth() - side) / 2;
+        int y = (raw.getHeight() - side) / 2;
+        BufferedImage cropped = raw.getSubimage(x, y, side, side);
+        BufferedImage scaled = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = scaled.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.drawImage(cropped, 0, 0, 256, 256, null);
+        g2.dispose();
+        Files.createDirectories(dataDir);
+        ImageIO.write(scaled, "png", dataDir.resolve("avatar.png").toFile());
+    }
+
+    public static void clearLocalAvatar(Path dataDir) {
+        if (dataDir == null) return;
+        try { Files.deleteIfExists(dataDir.resolve("avatar.png")); } catch (Exception ignored) {}
+    }
+
+    /** Avatar circular estilo Apple (muestra foto local o inicial elegante). */
+    public static JComponent avatarComponent(BufferedImage img, String label, int size) {
+        String ch = (label != null && !label.isBlank()) ? label.trim().substring(0, 1).toUpperCase() : "P";
+        return new JComponent() {
+            @Override public Dimension getPreferredSize() { return new Dimension(size, size); }
+            @Override public Dimension getMinimumSize() { return new Dimension(size, size); }
+            @Override public Dimension getMaximumSize() { return new Dimension(size, size); }
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                Shape clip = new Ellipse2D.Float(0, 0, size, size);
+                if (img != null) {
+                    g2.setClip(clip);
+                    g2.drawImage(img, 0, 0, size, size, null);
+                    g2.setClip(null);
+                    g2.setColor(BORDER);
+                    g2.setStroke(new BasicStroke(1.2f));
+                    g2.draw(new Ellipse2D.Float(0.6f, 0.6f, size - 1.2f, size - 1.2f));
+                } else {
+                    g2.setColor(ACCENT);
+                    g2.fill(clip);
+                    g2.setColor(Color.WHITE);
+                    g2.setFont(new Font(FONT_FAMILY, Font.BOLD, Math.max(12, size / 2)));
+                    FontMetrics fm = g2.getFontMetrics();
+                    int tx = (size - fm.stringWidth(ch)) / 2;
+                    int ty = (size - fm.getHeight()) / 2 + fm.getAscent();
+                    g2.drawString(ch, tx, ty);
                 }
                 g2.dispose();
             }

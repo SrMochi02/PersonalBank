@@ -41,8 +41,24 @@ public final class Models {
             boolean onboardingCompleted,
             long currentSalaryCents,
             long monthlySalaryCents,
-            long firstHalfSalaryCents
+            long firstHalfSalaryCents,
+            String fullName,
+            String birthDate,
+            int age
     ) {
+        public Profile(
+                String id, String name, String currency, String cycleType, int cutoffDay,
+                String anchorDate, boolean onboardingCompleted, long currentSalaryCents,
+                long monthlySalaryCents, long firstHalfSalaryCents
+        ) {
+            this(id, name, currency, cycleType, cutoffDay, anchorDate, onboardingCompleted,
+                    currentSalaryCents, monthlySalaryCents, firstHalfSalaryCents, "", "", 0);
+        }
+
+        public String displayName() {
+            return (fullName != null && !fullName.isBlank()) ? fullName : name;
+        }
+
         public long secondHalfSalaryCents() {
             if (monthlySalaryCents <= 0) return currentSalaryCents;
             long q1 = firstHalfSalaryCents > 0 ? firstHalfSalaryCents : (monthlySalaryCents / 2L);

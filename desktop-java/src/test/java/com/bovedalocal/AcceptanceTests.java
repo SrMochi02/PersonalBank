@@ -15,6 +15,8 @@ import com.bovedalocal.service.LedgerService;
 import com.bovedalocal.service.LedgerService.ItemInput;
 import com.bovedalocal.service.SyncService;
 import com.bovedalocal.service.VaultService;
+import com.bovedalocal.ui.AppContext;
+import com.bovedalocal.ui.BankingTheme;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,6 +47,7 @@ public final class AcceptanceTests {
         run("Múltiples metas en una sola cuenta de ahorro + aporte a meta + Sync LAN", AcceptanceTests::testMultipleGoalsInsideOneChanchitoAndSync);
         run("Edición completa de gastos + Ahorro real + Diagnóstico de recortes", AcceptanceTests::testFullTxEditAndRealSavingsDiagnosis);
         run("Internacionalización ES/EN sin romper categorías ni Sync", AcceptanceTests::testI18nBilingualSwitching);
+        run("Perfil extendido (nombre completo, edad, nacimiento) + Modo Oscuro + PIN PC", AcceptanceTests::testExtendedProfileDarkModeAndPin);
         run("Servidor HTTP LAN Java 21 (PIN 6 dígitos + /api/health + /api/sync)", AcceptanceTests::testHttpLanSyncServer);
 
         System.out.println("\n====================================================");
@@ -558,5 +561,32 @@ public final class AcceptanceTests {
         } finally {
             srv.stop();
         }
+    }
+
+    private static void testExtendedProfileDarkModeAndPin() throws Exception {
+        Path dir = Files.createTempDirectory("pb_v2_test_");
+        Database db = new Database(dir.resolve("pc.db"));
+        DeviceConfig cfg = new DeviceConfig("pc-v2-test", "PC-Test", "112233", 0);
+        AppContext ctx = new AppContext(dir, cfg, db);
+        ctx.ledger.saveOnboarding("Alex", "mensual", 15, "2026-01-01", 1000_00, 50_00, 200_00, 500_00, 0, 100_00);
+        Profile updated = ctx.ledger.updateProfileIdentity("Alex", "Alex Rivera Morales", "1998-05-14", 0);
+        assertEq("Alex Rivera Morales", updated.fullName(), "Nombre completo guardado");
+        assertEq("1998-05-14", updated.birthDate(), "Fecha nacimiento guardada");
+        assertTrue(updated.age() >= 27, "Edad auto-calculada desde fecha de nacimiento");
+
+        // Modo oscuro toggle
+        BankingTheme.setDarkMode(true);
+        assertTrue(BankingTheme.isDarkMode(), "Modo oscuro activo");
+        BankingTheme.setDarkMode(false);
+        assertTrue(!BankingTheme.isDarkMode(), "Modo claro restaurado");
+
+        // PIN SHA-256 local
+        assertTrue(!ctx.hasDesktopPin(), "Sin PIN inicialmente");
+        ctx.setDesktopPin("4829");
+        assertTrue(ctx.hasDesktopPin(), "PIN activado");
+        assertTrue(ctx.verifyDesktopPin("4829"), "PIN correcto verificado");
+        assertTrue(!ctx.verifyDesktopPin("0000"), "PIN incorrecto rechazado");
+        ctx.setDesktopPin("");
+        assertTrue(!ctx.hasDesktopPin(), "PIN desactivado");
     }
 }

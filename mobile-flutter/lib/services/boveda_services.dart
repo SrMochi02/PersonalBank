@@ -226,6 +226,70 @@ class BovedaRepository {
     await _putAndTrack(db, 'profile', copy);
   }
 
+  Future<void> updateProfileIdentity({
+    required String name,
+    required String fullName,
+    required String birthDate,
+    required int age,
+  }) async {
+    final db = await LocalDatabase.instance;
+    final cur = await getProfile();
+    if (cur == null) return;
+    final cleanName = name.trim().isEmpty ? ((cur['name'] as String?) ?? 'Usuario') : name.trim();
+    final cleanFull = fullName.trim();
+    final cleanBirth = birthDate.trim();
+    int effAge = age.clamp(0, 130);
+    if (cleanBirth.isNotEmpty && effAge == 0) {
+      final parsed = DateTime.tryParse(cleanBirth);
+      if (parsed != null) {
+        final now = DateTime.now();
+        var calc = now.year - parsed.year;
+        if (now.month < parsed.month || (now.month == parsed.month && now.day < parsed.day)) calc--;
+        if (calc > 0 && calc < 130) effAge = calc;
+      }
+    }
+    final copy = Map<String, Object?>.from(cur);
+    copy['name'] = cleanName;
+    copy['full_name'] = cleanFull;
+    copy['birth_date'] = cleanBirth;
+    copy['age'] = effAge;
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'profile', copy);
+
+    final prefs = await SharedPreferences.getInstance();
+    profileSlots = profileSlots
+        .map((s) => s.id == activeProfileSlotId ? s.copyWith(label: cleanName) : s)
+        .toList();
+    await _saveSlots(prefs);
+  }
+
+  Future<void> setActiveProfileAvatarPath(String localPath) async {
+    final prefs = await SharedPreferences.getInstance();
+    profileSlots = profileSlots
+        .map((s) => s.id == activeProfileSlotId ? s.copyWith(avatarPath: localPath) : s)
+        .toList();
+    await _saveSlots(prefs);
+  }
+
+  Future<Map<String, int>> getTodayExpensesSummary() async {
+    final db = await LocalDatabase.instance;
+    final today = Ids.todayIso();
+    final rows = await db.query(
+      'transactions',
+      where: "deleted_at IS NULL AND tx_type = 'expense' AND occurred_at LIKE ?",
+      whereArgs: ['$today%'],
+    );
+    int total = 0;
+    int ant = 0;
+    for (final r in rows) {
+      final c = ((r['total_cents'] as num?) ?? 0).toInt();
+      total += c;
+      if (((r['is_ant_expense'] as num?) ?? 0).toInt() == 1) ant += c;
+    }
+    return {'count': rows.length, 'total_cents': total, 'ant_cents': ant};
+  }
+
   Future<void> saveOnboarding({
     required String name,
     required String cycleType,
@@ -252,6 +316,9 @@ class BovedaRepository {
       'onboarding_completed': 1,
       'monthly_salary_cents': cycleType == 'mensual' ? baseSalaryCents : 0,
       'first_half_salary_cents': 0,
+      'full_name': '',
+      'birth_date': '',
+      'age': 0,
       'created_at': ts,
       'updated_hlc': Ids.nextHlc(deviceId),
       'device_id': deviceId,

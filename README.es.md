@@ -4,7 +4,7 @@
 
 # PersonalBank — Finanzas Personales Offline-First (PC + Android)
 
-![Release](https://img.shields.io/badge/release-v1.8.0-0071E3?style=flat-square)
+![Release](https://img.shields.io/badge/release-v2.0.0-0071E3?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-248A3D?style=flat-square)
 ![Idiomas](https://img.shields.io/badge/idiomas-Espa%C3%B1ol%20%7C%20English-0071E3?style=flat-square)
 ![100%25%20IA](https://img.shields.io/badge/desarrollado-100%25%20con%20IA-5856D6?style=flat-square)
@@ -29,6 +29,8 @@ Cualquier persona puede usar **PersonalBank** en su PC con Windows y en su telé
 6. **Comparar precios de supermercado:** llevar tu propio catálogo manual de productos y precios por tienda (con respaldo CSV) para saber dónde te sale más barata tu compra antes de ir al súper.
 7. **Llevar finanzas de más de una persona en el mismo celular:** crear perfiles independientes en Android (por ejemplo, personal, pareja, familiar o negocio) con bases de datos 100% separadas.
 8. **Cambiar entre Español e Inglés al instante:** cambia el idioma en vivo en PC o Android sin reiniciar la app, sin dividir categorías y sin romper la sincronización LAN.
+9. **Modo Oscuro estilo Apple iOS / macOS y pantalla de Ajustes:** alterna en vivo entre Modo Claro, Modo Oscuro OLED puro y Automático; personaliza tu foto de perfil local, nombre completo, edad y fecha de nacimiento.
+10. **Proteger cada perfil y recibir avisos de tus gastos del día:** bloquea perfiles individuales con **biometría (huella/rostro), el mismo PIN/contraseña de tu celular** o un PIN propio de PersonalBank (ideal si otra persona o un niño usa tu teléfono), y activa notificaciones periódicas en Android (cada 4h, 6h, 8h o diario) con el resumen de tus gastos de hoy.
 
 ---
 
@@ -69,12 +71,12 @@ PersonalBank/
 
 ---
 
-## Descarga rápida (Release Oficial v1.8.0)
+## Descarga rápida (Release Oficial v2.0.0)
 
 Si solo quieres usar **PersonalBank** sin compilar código, descarga los archivos de la pestaña [**Releases**](https://github.com/SrMochi02/PersonalBank/releases):
 
-- **Windows (PC):** descarga `PersonalBank-v1.8.0-Windows-x64.zip`, descomprímelo y abre `PersonalBank.exe` *(no requiere instalar Java ni abre ventanas de consola)*.
-- **Android:** descarga e instala `PersonalBank-v1.8.0-Android.apk`.
+- **Windows (PC):** descarga `PersonalBank-v2.0.0-Windows-x64.zip`, descomprímelo y abre `PersonalBank.exe` *(no requiere instalar Java ni abre ventanas de consola)*.
+- **Android:** descarga e instala `PersonalBank-v2.0.0-Android.apk`.
 
 ---
 

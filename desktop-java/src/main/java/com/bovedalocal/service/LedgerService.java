@@ -40,7 +40,10 @@ public final class LedgerService {
                     rs.getInt("onboarding_completed") == 1,
                     sal != null ? sal.amountCents() : 0L,
                     rs.getLong("monthly_salary_cents"),
-                    rs.getLong("first_half_salary_cents")
+                    rs.getLong("first_half_salary_cents"),
+                    rs.getString("full_name") != null ? rs.getString("full_name") : "",
+                    rs.getString("birth_date") != null ? rs.getString("birth_date") : "",
+                    rs.getInt("age")
             );
             Money.setActiveCurrency(prof.currency());
             return prof;
@@ -202,6 +205,37 @@ public final class LedgerService {
             throw new RuntimeException("Error actualizando perfil", e);
         }
         Money.setActiveCurrency(effCurrency);
+        return getProfile();
+    }
+
+    public Profile updateProfileIdentity(String name, String fullName, String birthDate, int age) {
+        Profile cur = getProfile();
+        if (cur == null) throw new IllegalStateException("Aún no se completa el onboarding");
+        String cleanName = (name == null || name.isBlank()) ? cur.name() : name.trim();
+        String cleanFull = fullName == null ? "" : fullName.trim();
+        String cleanBirth = birthDate == null ? "" : birthDate.trim();
+        int effAge = Math.max(0, Math.min(130, age));
+        if (!cleanBirth.isBlank() && effAge == 0) {
+            try {
+                LocalDate bd = LocalDate.parse(cleanBirth);
+                int calc = java.time.Period.between(bd, LocalDate.now()).getYears();
+                if (calc > 0 && calc < 130) effAge = calc;
+            } catch (Exception ignored) {}
+        }
+        try (Connection conn = db.open();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE profile SET name=?, full_name=?, birth_date=?, age=?, updated_hlc=?, device_id=? WHERE id=?")) {
+            ps.setString(1, cleanName);
+            ps.setString(2, cleanFull);
+            ps.setString(3, cleanBirth);
+            ps.setInt(4, effAge);
+            ps.setString(5, Ids.nextHlc(deviceId));
+            ps.setString(6, deviceId);
+            ps.setString(7, cur.id());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Error actualizando identidad del perfil", e);
+        }
         return getProfile();
     }
 

@@ -2,6 +2,21 @@
 
 Todos los cambios relevantes de **PersonalBank** (proyecto personal sin fines de lucro creado 100% con IA).
 
+## [2.0.0] — Modo Oscuro estilo Apple iOS/macOS, Ajustes, Perfil Extendido, Notificaciones y Seguridad Biométrica/PIN
+
+### Android (Flutter + SQLite)
+- **Modo Oscuro OLED estilo iOS (`Claro | Oscuro | Auto`):** paleta fiel a Apple iOS Dark Mode (`#000000` fondo puro, `#1C1C1E` tarjetas, `#2C2C2E` superficies elevadas, acentos `#0A84FF` / `#30D158` / `#FF9F0A` / `#FF453A`) con cambio instantáneo en vivo.
+- **Sección dedicada de Ajustes organizada estilo iOS Settings:** Mi Perfil, Apariencia e Idioma, Seguridad y Privacidad, Recordatorios de Gastos, Perfiles en este Celular, Ciclo/Salario y Sync LAN.
+- **Perfil personal extendido + foto de perfil local:** guarda tu foto desde galería o cámara en almacenamiento privado local (nunca en la nube) + nombre completo, fecha de nacimiento y edad auto-calculada (sincronizable por LAN).
+- **Seguridad por perfil (Biometría, PIN/contraseña del celular y PIN propio):** protege cualquier perfil individual usando huella/rostro o el mismo PIN/patrón/contraseña del teléfono (`local_auth`) y/o un PIN propio de PersonalBank (4–6 dígitos con SHA-256). Se bloquea al abrir, al reanudar y al intentar cambiar hacia un perfil protegido.
+- **Notificaciones periódicas de gastos en Android:** recordatorios locales configurables (**cada 4h, 6h, 8h o diario**) respetando horario de descanso nocturno, mostrando cuántos gastos y cuánto total llevas hoy + botón de notificación de prueba inmediata.
+- Corrección de estabilidad en Metas (`Meter Ahorro` / `+ Ahorrar`) y nuevo botón rápido **`Asignar libre`** en Android.
+
+### PC Desktop (Java 21 LTS + Swing + SQLite)
+- **Modo Oscuro estilo macOS** con cambio en vivo desde el panel de **Ajustes** o el acceso rápido del sidebar.
+- **Sección dedicada de Ajustes:** foto de perfil local en avatar circular, edición de nombre completo, fecha de nacimiento y edad, selector de tema/idioma y bloqueo opcional con **PIN local SHA-256** al abrir la app.
+- **15 / 15 pruebas Java** + **6 / 6 pruebas Flutter** aprobadas.
+
 ## [1.8.0] — Soporte Bilingüe Completo (Español / English)
 
 ### Internacionalización (i18n) en PC y Android

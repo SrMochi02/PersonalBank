@@ -1,28 +1,40 @@
+import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../core/app_theme.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../services/boveda_services.dart';
+import '../services/reminder_service.dart';
+import '../services/security_service.dart';
+import 'settings_screen.dart';
 
-/// Paleta iOS / Apple Wallet (blancos cálidos, sin deslumbramiento, acentos limpios).
+/// Paleta dinámica estilo Apple iOS (Light & OLED True-Black Dark Mode).
 class _Ios {
-  static const bg = Color(0xFFF2F2F7);
-  static const card = Color(0xFFFFFFFF);
-  static const border = Color(0xFFE5E5EA);
-  static const ink = Color(0xFF1C1C1E);
-  static const muted = Color(0xFF6C6C70);
-  static const subtle = Color(0xFF8E8E93);
+  static IosPalette _p = IosPalette.light;
+  static void sync(BuildContext context) => _p = IosPalette.of(context);
 
-  static const blue = Color(0xFF007AFF);
-  static const blueSoft = Color(0xFFEAF3FF);
-  static const green = Color(0xFF248A3D);
-  static const greenSoft = Color(0xFFEAF8EE);
-  static const amber = Color(0xFFC26200);
-  static const amberSoft = Color(0xFFFFF4E5);
-  static const red = Color(0xFFE02424);
-  static const redSoft = Color(0xFFFDECEC);
-  static const indigo = Color(0xFF5856D6);
-  static const indigoSoft = Color(0xFFEFEFFE);
+  static bool get isDark => _p.isDark;
+  static Color get bg => _p.bg;
+  static Color get card => _p.card;
+  static Color get elevated => _p.elevated;
+  static Color get navBar => _p.navBar;
+  static Color get segBg => _p.segBg;
+  static Color get border => _p.border;
+  static Color get ink => _p.ink;
+  static Color get muted => _p.muted;
+  static Color get subtle => _p.subtle;
+
+  static Color get blue => _p.blue;
+  static Color get blueSoft => _p.blueSoft;
+  static Color get green => _p.green;
+  static Color get greenSoft => _p.greenSoft;
+  static Color get amber => _p.amber;
+  static Color get amberSoft => _p.amberSoft;
+  static Color get red => _p.red;
+  static Color get redSoft => _p.redSoft;
+  static Color get indigo => _p.indigo;
+  static Color get indigoSoft => _p.indigoSoft;
 }
 
 class HomeShell extends StatefulWidget {
@@ -33,11 +45,20 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
   bool _loading = true;
   bool _needsOnboarding = false;
   String? _bootError;
+
+  // Seguridad / Bloqueo por perfil (PIN propio + Biometría / PIN del celular)
+  bool _initialLockChecked = false;
+  bool _locked = false;
+  ProfileLockConfig _lockConfig = const ProfileLockConfig();
+  UserProfileSlot? _pendingSwitchTarget;
+  ProfileLockConfig? _pendingSwitchLockCfg;
+  bool _ignoreNextResume = false;
+  bool _wasPaused = false;
 
   Map<String, dynamic> _balances = {};
   Map<String, dynamic> _analytics = {};
@@ -56,12 +77,73 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _reload();
   }
 
-  Future<void> _reload() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _wasPaused = true;
+    } else if (state == AppLifecycleState.resumed && _wasPaused) {
+      _wasPaused = false;
+      if (_ignoreNextResume) {
+        _ignoreNextResume = false;
+        return;
+      }
+      _checkReLockOnResume();
+    }
+  }
+
+  Future<void> _checkReLockOnResume() async {
+    if (_loading || _needsOnboarding || _locked || _pendingSwitchTarget != null) return;
+    final cfg = await SecurityService.getConfig(widget.repo.activeProfileSlotId);
+    if (!mounted) return;
+    if (cfg.isProtected) {
+      setState(() {
+        _lockConfig = cfg;
+        _locked = true;
+      });
+    }
+  }
+
+  Future<void> _requestSwitchProfile(UserProfileSlot target) async {
+    if (target.id == widget.repo.activeProfileSlotId) return;
+    final cfg = await SecurityService.getConfig(target.id);
+    if (!mounted) return;
+    if (cfg.isProtected) {
+      setState(() {
+        _pendingSwitchTarget = target;
+        _pendingSwitchLockCfg = cfg;
+      });
+      return;
+    }
+    await _commitSwitchProfile(target);
+  }
+
+  Future<void> _commitSwitchProfile(UserProfileSlot target) async {
+    setState(() {
+      _loading = true;
+      _locked = false;
+      _pendingSwitchTarget = null;
+      _pendingSwitchLockCfg = null;
+      _tab = 0;
+    });
+    await widget.repo.switchProfile(target.id);
+    await _reload(skipLockCheck: true);
+    _toast(S.tf('sync.profile_switched', [target.label]));
+  }
+
+  Future<void> _reload({bool skipLockCheck = false}) async {
     try {
       await S.init();
+      await AppTheme.init();
       await widget.repo.init();
       final prof = await widget.repo.getProfile();
       if (prof != null) {
@@ -74,6 +156,26 @@ class _HomeShellState extends State<HomeShell> {
       final prods = await widget.repo.listProducts(_prodSearch);
       final comp = await widget.repo.compareBasket(_prodSearch);
       final pending = await widget.repo.pendingOutboxCount();
+
+      if (!_initialLockChecked && !skipLockCheck && prof != null) {
+        _initialLockChecked = true;
+        final cfg = await SecurityService.getConfig(widget.repo.activeProfileSlotId);
+        if (cfg.isProtected) {
+          _lockConfig = cfg;
+          _locked = true;
+        }
+      }
+
+      if (prof != null) {
+        try {
+          final todaySum = await widget.repo.getTodayExpensesSummary();
+          await ReminderService.refreshIfEnabled(
+            todayCount: todaySum['count'] ?? 0,
+            todayTotalCents: todaySum['total_cents'] ?? 0,
+          );
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       setState(() {
         _bootError = null;
@@ -149,6 +251,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    _Ios.sync(context);
     if (_loading) {
       return Scaffold(
         backgroundColor: _Ios.bg,
@@ -178,11 +281,11 @@ class _HomeShellState extends State<HomeShell> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(CupertinoIcons.exclamationmark_triangle_fill, color: _Ios.red, size: 36),
+                  Icon(CupertinoIcons.exclamationmark_triangle_fill, color: _Ios.red, size: 36),
                   const SizedBox(height: 10),
-                  const Text('No se pudo iniciar la base local', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                  Text(S.t('app.boot_err'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                   const SizedBox(height: 6),
-                  Text(_bootError!, textAlign: TextAlign.center, style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+                  Text(_bootError!, textAlign: TextAlign.center, style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: () {
@@ -192,13 +295,33 @@ class _HomeShellState extends State<HomeShell> {
                       });
                       _reload();
                     },
-                    child: const Text('Reintentar'),
+                    child: Text(S.t('app.retry')),
                   ),
                 ],
               ),
             ),
           ),
         ),
+      );
+    }
+    if (_pendingSwitchTarget != null && _pendingSwitchLockCfg != null) {
+      return ProfileLockScreen(
+        slot: _pendingSwitchTarget!,
+        config: _pendingSwitchLockCfg!,
+        isSwitchFlow: true,
+        onUnlocked: () => _commitSwitchProfile(_pendingSwitchTarget!),
+        onCancelOrSwitch: () => setState(() {
+          _pendingSwitchTarget = null;
+          _pendingSwitchLockCfg = null;
+        }),
+      );
+    }
+    if (_locked) {
+      return ProfileLockScreen(
+        slot: widget.repo.activeProfileSlot,
+        config: _lockConfig,
+        onUnlocked: () => setState(() => _locked = false),
+        onCancelOrSwitch: widget.repo.profileSlots.length > 1 ? _showProfileSwitcherSheet : null,
       );
     }
     if (_needsOnboarding) {
@@ -224,11 +347,12 @@ class _HomeShellState extends State<HomeShell> {
       S.t('tab.ledger_full'),
       S.t('tab.analytics'),
       S.t('tab.products'),
-      S.t('tab.sync'),
+      S.t('tab.settings'),
     ];
     final activeSlot = widget.repo.activeProfileSlot;
     final displayProfileName = _userName.isNotEmpty ? _userName : activeSlot.label;
     final initial = displayProfileName.trim().isNotEmpty ? displayProfileName.trim().substring(0, 1).toUpperCase() : 'P';
+    final hasAvatar = activeSlot.avatarPath.isNotEmpty && File(activeSlot.avatarPath).existsSync();
 
     return Scaffold(
       appBar: AppBar(
@@ -248,14 +372,14 @@ class _HomeShellState extends State<HomeShell> {
                     titles[_tab],
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: _Ios.ink),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: _Ios.ink),
                   ),
                   if (displayProfileName.isNotEmpty && _tab == 0)
                     Text(
                       S.tf('app.hello', [displayProfileName, Money.activeCode]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5, color: _Ios.muted, fontWeight: FontWeight.w500),
+                      style: TextStyle(fontSize: 11.5, color: _Ios.muted, fontWeight: FontWeight.w500),
                     ),
                 ],
               ),
@@ -263,7 +387,7 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
-          // Selector rápido de perfil (multi-persona en el mismo celular)
+          // Selector rápido de perfil (multi-persona con foto local)
           GestureDetector(
             key: const Key('profile_switcher_btn'),
             onTap: _showProfileSwitcherSheet,
@@ -281,10 +405,13 @@ class _HomeShellState extends State<HomeShell> {
                   CircleAvatar(
                     radius: 11,
                     backgroundColor: Color(activeSlot.colorHex),
-                    child: Text(
-                      initial,
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
+                    backgroundImage: hasAvatar ? FileImage(File(activeSlot.avatarPath)) : null,
+                    child: hasAvatar
+                        ? null
+                        : Text(
+                            initial,
+                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
                   ),
                   const SizedBox(width: 5),
                   ConstrainedBox(
@@ -293,39 +420,42 @@ class _HomeShellState extends State<HomeShell> {
                       displayProfileName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _Ios.ink),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _Ios.ink),
                     ),
                   ),
                   const SizedBox(width: 2),
-                  const Icon(CupertinoIcons.chevron_down, size: 11, color: _Ios.subtle),
+                  Icon(CupertinoIcons.chevron_down, size: 11, color: _Ios.subtle),
                 ],
               ),
             ),
           ),
+          // Botón dedicado de Ajustes (incluye Modo Oscuro, Perfil, Seguridad, Notificaciones y Sync)
           GestureDetector(
+            key: const Key('settings_btn'),
             onTap: () => setState(() => _tab = 5),
             child: Container(
               margin: const EdgeInsets.only(right: 14),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: _tab == 5 ? _Ios.blueSoft : (_pendingSync > 0 ? _Ios.amberSoft : _Ios.greenSoft),
+                color: _tab == 5 ? _Ios.blueSoft : (_pendingSync > 0 ? _Ios.amberSoft : _Ios.card),
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _tab == 5 ? _Ios.blue.withValues(alpha: 0.3) : _Ios.border, width: 0.8),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    _pendingSync > 0 ? CupertinoIcons.clock_fill : CupertinoIcons.wifi,
-                    size: 13,
-                    color: _tab == 5 ? _Ios.blue : (_pendingSync > 0 ? _Ios.amber : _Ios.green),
+                    CupertinoIcons.gear_alt_fill,
+                    size: 14,
+                    color: _tab == 5 ? _Ios.blue : (_pendingSync > 0 ? _Ios.amber : _Ios.ink),
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    _pendingSync > 0 ? '$_pendingSync' : 'Sync',
+                    _pendingSync > 0 ? '$_pendingSync' : S.t('tab.settings'),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: _tab == 5 ? _Ios.blue : (_pendingSync > 0 ? _Ios.amber : _Ios.green),
+                      color: _tab == 5 ? _Ios.blue : (_pendingSync > 0 ? _Ios.amber : _Ios.ink),
                     ),
                   ),
                 ],
@@ -352,8 +482,8 @@ class _HomeShellState extends State<HomeShell> {
       (CupertinoIcons.bag, CupertinoIcons.bag_fill, S.t('tab.products')),
     ];
     return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFFFBFBFD),
+      decoration: BoxDecoration(
+        color: _Ios.navBar,
         border: Border(top: BorderSide(color: _Ios.border, width: 0.7)),
       ),
       child: SafeArea(
@@ -430,12 +560,12 @@ class _HomeShellState extends State<HomeShell> {
                 children: [
                   Text(
                     availLabel,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(color: _Ios.bg, borderRadius: BorderRadius.circular(12)),
-                    child: Text(cy.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _Ios.muted)),
+                    child: Text(cy.label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _Ios.muted)),
                   ),
                 ],
               ),
@@ -567,7 +697,7 @@ class _HomeShellState extends State<HomeShell> {
             _sectionHeader(S.t('dash.recent')),
             GestureDetector(
               onTap: () => setState(() => _tab = 2),
-              child: Text(S.t('dash.see_all'), style: const TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
+              child: Text(S.t('dash.see_all'), style: TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -579,7 +709,7 @@ class _HomeShellState extends State<HomeShell> {
                   padding: const EdgeInsets.all(24),
                   child: Center(
                     child: Text(S.t('dash.no_txs'),
-                        textAlign: TextAlign.center, style: const TextStyle(color: _Ios.muted, fontSize: 13)),
+                        textAlign: TextAlign.center, style: TextStyle(color: _Ios.muted, fontSize: 13)),
                   ),
                 )
               : Column(
@@ -616,21 +746,15 @@ class _HomeShellState extends State<HomeShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(S.t('goals.hero_kicker'),
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
               const SizedBox(height: 8),
               Text(
                 Money.formatUsd(totalSaved),
-                style: const TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -1.2,
-                  color: _Ios.green,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
+                style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -1.2, color: _Ios.green, fontFeatures: const [FontFeature.tabularFigures()]),
               ),
               Text(
                 S.tf('goals.hero_sub', [Money.formatUsd(savedMonth)]),
-                style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                style: TextStyle(color: _Ios.muted, fontSize: 12),
               ),
               const SizedBox(height: 14),
               ClipRRect(
@@ -678,14 +802,14 @@ class _HomeShellState extends State<HomeShell> {
             padding: const EdgeInsets.all(22),
             child: Column(
               children: [
-                const Icon(CupertinoIcons.shield_lefthalf_fill, size: 36, color: _Ios.green),
+                Icon(CupertinoIcons.shield_lefthalf_fill, size: 36, color: _Ios.green),
                 const SizedBox(height: 10),
                 Text(S.t('goals.empty_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 4),
                 Text(
                   S.t('goals.empty_sub'),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
+                  style: TextStyle(color: _Ios.muted, fontSize: 12.5),
                 ),
               ],
             ),
@@ -716,13 +840,13 @@ class _HomeShellState extends State<HomeShell> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(p['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-                              Text(loc.isEmpty ? S.t('goals.separate_acc') : loc, style: const TextStyle(color: _Ios.muted, fontSize: 12)),
+                              Text(loc.isEmpty ? S.t('goals.separate_acc') : loc, style: TextStyle(color: _Ios.muted, fontSize: 12)),
                             ],
                           ),
                         ),
                         Text(
                           Money.formatUsd(bal),
-                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: _Ios.green, fontFeatures: [FontFeature.tabularFigures()]),
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: _Ios.green, fontFeatures: [FontFeature.tabularFigures()]),
                         ),
                       ],
                     ),
@@ -735,11 +859,11 @@ class _HomeShellState extends State<HomeShell> {
                       const SizedBox(height: 4),
                       Text(
                         '${potGoals.isNotEmpty ? S.t('goals.total_goals') : S.t('goals.meta_single')}: ${Money.formatUsd(target)} · ${S.tf('goals.this_month', [Money.formatUsd(mDep)])}',
-                        style: const TextStyle(fontSize: 11.5, color: _Ios.subtle),
+                        style: TextStyle(fontSize: 11.5, color: _Ios.subtle),
                       ),
                     ] else ...[
                       const SizedBox(height: 6),
-                      Text(S.tf('goals.month_added', [Money.formatUsd(mDep)]), style: const TextStyle(fontSize: 11.5, color: _Ios.subtle)),
+                      Text(S.tf('goals.month_added', [Money.formatUsd(mDep)]), style: TextStyle(fontSize: 11.5, color: _Ios.subtle)),
                     ],
 
                     // Sub-metas dentro de este mismo chanchito
@@ -759,7 +883,7 @@ class _HomeShellState extends State<HomeShell> {
                               children: [
                                 Text(
                                   S.tf('goals.in_account', [potGoals.length]),
-                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: _Ios.subtle),
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: _Ios.subtle),
                                 ),
                                 Text(
                                   unassigned >= 0
@@ -793,7 +917,7 @@ class _HomeShellState extends State<HomeShell> {
                                   color: _Ios.card,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(11),
-                                    side: const BorderSide(color: _Ios.border, width: 0.7),
+                                    side: BorderSide(color: _Ios.border, width: 0.7),
                                   ),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
@@ -810,7 +934,7 @@ class _HomeShellState extends State<HomeShell> {
                                                   g['name'] as String,
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
-                                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: _Ios.ink),
+                                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: _Ios.ink),
                                                 ),
                                               ),
                                               const SizedBox(width: 6),
@@ -825,7 +949,7 @@ class _HomeShellState extends State<HomeShell> {
                                                     ),
                                                     child: Text(
                                                       S.t('goals.btn_assign_free'),
-                                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.indigo),
+                                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.indigo),
                                                     ),
                                                   ),
                                                 ),
@@ -845,7 +969,7 @@ class _HomeShellState extends State<HomeShell> {
                                                   ),
                                                   child: Text(
                                                     S.t('goals.btn_save_small'),
-                                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.green),
+                                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.green),
                                                   ),
                                                 ),
                                               ),
@@ -884,7 +1008,7 @@ class _HomeShellState extends State<HomeShell> {
                                             children: [
                                               Text(
                                                 S.tf('goals.assigned_of', [Money.formatUsd(gAlloc), Money.formatUsd(gTarget)]),
-                                                style: const TextStyle(fontSize: 11, color: _Ios.muted),
+                                                style: TextStyle(fontSize: 11, color: _Ios.muted),
                                               ),
                                               Text(
                                                 gDone ? S.t('goals.reached') : S.tf('goals.remaining', [Money.formatUsd(gRem)]),
@@ -925,12 +1049,12 @@ class _HomeShellState extends State<HomeShell> {
                         const SizedBox(width: 4),
                         IconButton(
                           tooltip: S.t('goals.edit_acc_tip'),
-                          icon: const Icon(CupertinoIcons.pencil, size: 17, color: _Ios.muted),
+                          icon: Icon(CupertinoIcons.pencil, size: 17, color: _Ios.muted),
                           onPressed: () => _showPotSheet(existing: p),
                         ),
                         IconButton(
                           tooltip: S.t('goals.del_acc_tip'),
-                          icon: const Icon(CupertinoIcons.trash, size: 17, color: _Ios.red),
+                          icon: Icon(CupertinoIcons.trash, size: 17, color: _Ios.red),
                           onPressed: () async {
                             await widget.repo.deleteSavingsPot(p['id'] as String);
                             _reload();
@@ -969,7 +1093,7 @@ class _HomeShellState extends State<HomeShell> {
                       title: Text('${m['pot_name']} · ${m['note']}', maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                       subtitle: Text(gName.isEmpty ? shortOcc : S.tf('goals.meta_prefix', [gName, shortOcc]),
-                          style: const TextStyle(color: _Ios.subtle, fontSize: 12)),
+                          style: TextStyle(color: _Ios.subtle, fontSize: 12)),
                       trailing: Text(
                         '${dep ? "+" : "-"}${Money.formatUsd(((m['amount_cents'] as num?) ?? 0).toInt())}',
                         style: TextStyle(fontWeight: FontWeight.w700, color: dep ? _Ios.green : _Ios.amber),
@@ -1007,7 +1131,7 @@ class _HomeShellState extends State<HomeShell> {
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text(
             S.tf('goals.sheet.acc_free', [Money.formatUsd(potBal), Money.formatUsd(potFree < 0 ? 0 : potFree)]),
-            style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
+            style: TextStyle(color: _Ios.muted, fontSize: 12.5),
           ),
           const SizedBox(height: 14),
           TextField(controller: name, autofocus: existing == null, decoration: InputDecoration(labelText: S.t('goals.sheet.goal_name'), hintText: S.t('goals.sheet.goal_hint'))),
@@ -1087,7 +1211,7 @@ class _HomeShellState extends State<HomeShell> {
           Text(existing == null ? S.t('goals.sheet.new_acc') : S.t('goals.sheet.edit_acc'),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text(S.t('goals.sheet.acc_desc'),
-              style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+              style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
           TextField(controller: name, decoration: InputDecoration(labelText: S.t('goals.sheet.acc_name'), hintText: S.t('goals.sheet.acc_name_hint'))),
           const SizedBox(height: 10),
@@ -1136,7 +1260,7 @@ class _HomeShellState extends State<HomeShell> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(S.tf('goals.assign_free_title', [goal['name']]), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          Text(S.tf('goals.assign_free_sub', [Money.formatUsd(freeCents)]), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+          Text(S.tf('goals.assign_free_sub', [Money.formatUsd(freeCents)]), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
           TextField(
             controller: amt,
@@ -1328,7 +1452,7 @@ class _HomeShellState extends State<HomeShell> {
               Expanded(
                 child: CupertinoSlidingSegmentedControl<int>(
                   groupValue: _ledgerSegment,
-                  backgroundColor: const Color(0xFFE5E5EA),
+                  backgroundColor: _Ios.segBg, thumbColor: _Ios.isDark ? const Color(0xFF3A3A3C) : Colors.white,
                   children: {
                     0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('ledger.all'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                     1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('ledger.ant_only'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
@@ -1351,9 +1475,9 @@ class _HomeShellState extends State<HomeShell> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(CupertinoIcons.doc_text, size: 42, color: _Ios.subtle),
+                      Icon(CupertinoIcons.doc_text, size: 42, color: _Ios.subtle),
                       const SizedBox(height: 10),
-                      Text(S.t('ledger.empty'), style: const TextStyle(color: _Ios.muted, fontSize: 14)),
+                      Text(S.t('ledger.empty'), style: TextStyle(color: _Ios.muted, fontSize: 14)),
                     ],
                   ),
                 )
@@ -1407,7 +1531,7 @@ class _HomeShellState extends State<HomeShell> {
           width: double.infinity,
           child: CupertinoSlidingSegmentedControl<int>(
             groupValue: _analyticsSegment,
-            backgroundColor: const Color(0xFFE5E5EA),
+            backgroundColor: _Ios.segBg, thumbColor: _Ios.isDark ? const Color(0xFF3A3A3C) : Colors.white,
             children: {
               0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('an.seg_cycle'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
               1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('an.seg_month'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
@@ -1428,7 +1552,7 @@ class _HomeShellState extends State<HomeShell> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(S.t('an.kicker'),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: _Ios.subtle)),
                   GestureDetector(
                     onTap: () async {
                       await _reload();
@@ -1437,7 +1561,7 @@ class _HomeShellState extends State<HomeShell> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(color: _Ios.blueSoft, borderRadius: BorderRadius.circular(10)),
-                      child: Text(S.t('an.run_now'), style: const TextStyle(color: _Ios.blue, fontWeight: FontWeight.w700, fontSize: 11.5)),
+                      child: Text(S.t('an.run_now'), style: TextStyle(color: _Ios.blue, fontWeight: FontWeight.w700, fontSize: 11.5)),
                     ),
                   ),
                 ],
@@ -1457,7 +1581,7 @@ class _HomeShellState extends State<HomeShell> {
                 dRealisticMonthly > 0
                     ? S.tf('an.real_pace', [Money.formatUsd(dRealisticMonthly)])
                     : S.t('an.real_none'),
-                style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                style: TextStyle(color: _Ios.muted, fontSize: 12),
               ),
               if (dExtraPot > 0) ...[
                 const SizedBox(height: 10),
@@ -1466,12 +1590,12 @@ class _HomeShellState extends State<HomeShell> {
                   decoration: BoxDecoration(color: _Ios.greenSoft, borderRadius: BorderRadius.circular(12)),
                   child: Row(
                     children: [
-                      const Icon(CupertinoIcons.sparkles, color: _Ios.green, size: 19),
+                      Icon(CupertinoIcons.sparkles, color: _Ios.green, size: 19),
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
                           S.tf('an.extra_banner', [Money.formatUsd(dExtraPot), Money.formatUsd(dWithCuts)]),
-                          style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w600, fontSize: 12),
+                          style: TextStyle(color: _Ios.green, fontWeight: FontWeight.w600, fontSize: 12),
                         ),
                       ),
                     ],
@@ -1491,7 +1615,7 @@ class _HomeShellState extends State<HomeShell> {
                 ],
               ),
               const SizedBox(height: 10),
-              Text(timingAdvice, style: const TextStyle(color: _Ios.subtle, fontSize: 11.5)),
+              Text(timingAdvice, style: TextStyle(color: _Ios.subtle, fontSize: 11.5)),
             ],
           ),
         ),
@@ -1505,7 +1629,7 @@ class _HomeShellState extends State<HomeShell> {
               ? Padding(
                   padding: const EdgeInsets.all(20),
                   child: Text(S.t('an.cuts_empty'),
-                      style: const TextStyle(color: _Ios.muted, fontSize: 13)),
+                      style: TextStyle(color: _Ios.muted, fontSize: 13)),
                 )
               : Column(
                   children: List.generate(cuts.length, (i) {
@@ -1518,11 +1642,11 @@ class _HomeShellState extends State<HomeShell> {
                               maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                           subtitle: Text(
                             S.tf('an.spent_x', [Money.formatUsd(((c['total_cents'] as num?) ?? 0).toInt()), c['reason'] ?? '']),
-                            style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                            style: TextStyle(color: _Ios.muted, fontSize: 12),
                           ),
                           trailing: Text(
                             '+${Money.formatUsd(((c['suggested_saving_cents'] as num?) ?? 0).toInt())}',
-                            style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w700, fontSize: 14),
+                            style: TextStyle(color: _Ios.green, fontWeight: FontWeight.w700, fontSize: 14),
                           ),
                         ),
                         if (i < cuts.length - 1) const Divider(indent: 62, height: 1),
@@ -1546,10 +1670,10 @@ class _HomeShellState extends State<HomeShell> {
                     ListTile(
                       dense: true,
                       title: Text(S.categoryLabel(c['category'] as String?), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                      subtitle: Text(S.tf('an.share_pct', [c['share_pct'] ?? 0]), style: const TextStyle(color: _Ios.subtle, fontSize: 12)),
+                      subtitle: Text(S.tf('an.share_pct', [c['share_pct'] ?? 0]), style: TextStyle(color: _Ios.subtle, fontSize: 12)),
                       trailing: Text(
                         Money.formatUsd(((c['spent_cents'] as num?) ?? 0).toInt()),
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: _Ios.ink),
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: _Ios.ink),
                       ),
                     ),
                     if (i < cats.length - 1) const Divider(indent: 16, height: 1),
@@ -1567,7 +1691,7 @@ class _HomeShellState extends State<HomeShell> {
             _sectionHeader(S.t('an.top3_header')),
             GestureDetector(
               onTap: _showBudgetSheet,
-              child: Text(S.t('an.add_budget'), style: const TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
+              child: Text(S.t('an.add_budget'), style: TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -1579,11 +1703,11 @@ class _HomeShellState extends State<HomeShell> {
                   padding: const EdgeInsets.all(22),
                   child: Row(
                     children: [
-                      const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.green, size: 22),
+                      Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.green, size: 22),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(S.t('an.top3_ok'),
-                            style: const TextStyle(color: _Ios.muted, fontSize: 13)),
+                            style: TextStyle(color: _Ios.muted, fontSize: 13)),
                       ),
                     ],
                   ),
@@ -1598,11 +1722,11 @@ class _HomeShellState extends State<HomeShell> {
                           title: Text(S.categoryLabel(e['category'] as String?), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
                           subtitle: Text(
                             S.tf('an.spent_limit', [Money.formatUsd(e['spent_cents']), Money.formatUsd(e['limit_cents'])]),
-                            style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                            style: TextStyle(color: _Ios.muted, fontSize: 12),
                           ),
                           trailing: Text(
                             '+${Money.formatUsd(e['excess_cents'])}',
-                            style: const TextStyle(color: _Ios.red, fontWeight: FontWeight.w700, fontSize: 14.5),
+                            style: TextStyle(color: _Ios.red, fontWeight: FontWeight.w700, fontSize: 14.5),
                           ),
                         ),
                         if (i < top3.length - 1) const Divider(indent: 62, height: 1),
@@ -1629,7 +1753,7 @@ class _HomeShellState extends State<HomeShell> {
                     child: TextField(
                       decoration: InputDecoration(
                         hintText: S.t('prod.search_hint'),
-                        prefixIcon: const Icon(CupertinoIcons.search, size: 19, color: _Ios.subtle),
+                        prefixIcon: Icon(CupertinoIcons.search, size: 19, color: _Ios.subtle),
                         fillColor: _Ios.card,
                       ),
                       onChanged: (v) {
@@ -1647,7 +1771,7 @@ class _HomeShellState extends State<HomeShell> {
                 width: double.infinity,
                 child: CupertinoSlidingSegmentedControl<int>(
                   groupValue: _prodSegment,
-                  backgroundColor: const Color(0xFFE5E5EA),
+                  backgroundColor: _Ios.segBg, thumbColor: _Ios.isDark ? const Color(0xFF3A3A3C) : Colors.white,
                   children: {
                     0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('prod.seg_mine'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                     1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('prod.seg_compare'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
@@ -1673,9 +1797,9 @@ class _HomeShellState extends State<HomeShell> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(CupertinoIcons.bag, size: 42, color: _Ios.subtle),
+            Icon(CupertinoIcons.bag, size: 42, color: _Ios.subtle),
             const SizedBox(height: 10),
-            Text(S.t('prod.empty'), style: const TextStyle(color: _Ios.muted, fontSize: 14)),
+            Text(S.t('prod.empty'), style: TextStyle(color: _Ios.muted, fontSize: 14)),
           ],
         ),
       );
@@ -1698,18 +1822,18 @@ class _HomeShellState extends State<HomeShell> {
                       '${p['store_name']} · ${(p['description'] as String? ?? '').isEmpty ? p['captured_at'] : p['description']}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _Ios.muted, fontSize: 12),
+                      style: TextStyle(color: _Ios.muted, fontSize: 12),
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           Money.formatUsd((p['price_cents'] as num).toInt()),
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: _Ios.green),
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: _Ios.green),
                         ),
                         const SizedBox(width: 4),
                         IconButton(
-                          icon: const Icon(CupertinoIcons.trash, size: 18, color: _Ios.red),
+                          icon: Icon(CupertinoIcons.trash, size: 18, color: _Ios.red),
                           onPressed: () async {
                             await widget.repo.deleteProduct(p['id'] as String);
                             _reload();
@@ -1731,7 +1855,7 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildBasketCompare() {
     if (_comparisons.isEmpty) {
-      return Center(child: Text(S.t('prod.compare_empty'), style: const TextStyle(color: _Ios.muted)));
+      return Center(child: Text(S.t('prod.compare_empty'), style: TextStyle(color: _Ios.muted)));
     }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
@@ -1756,7 +1880,7 @@ class _HomeShellState extends State<HomeShell> {
                     decoration: BoxDecoration(color: _Ios.greenSoft, borderRadius: BorderRadius.circular(10)),
                     child: Text(
                       S.tf('prod.savings_badge', [Money.formatUsd(g['savings_cents'])]),
-                      style: const TextStyle(color: _Ios.green, fontWeight: FontWeight.w700, fontSize: 11.5),
+                      style: TextStyle(color: _Ios.green, fontWeight: FontWeight.w700, fontSize: 11.5),
                     ),
                   ),
                 ],
@@ -1805,272 +1929,19 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  // ======================= 5. SINCRONIZACIÓN LAN Y SALARIO =======================
+  // ======================= 5. AJUSTES ORGANIZADOS (PERFIL, MODO OSCURO, SEGURIDAD, AVISOS, SYNC) =======================
   Widget _buildSync() {
-    final urlCtrl = TextEditingController(text: widget.repo.peerUrl);
-    final pinCtrl = TextEditingController(text: widget.repo.pairingToken);
-    final curCycle = (_profile?['cycle_type'] as String?) ?? 'mensual';
-    final curMonthly = ((_profile?['monthly_salary_cents'] as num?) ?? 0).toInt();
-    final curQ1 = ((_profile?['first_half_salary_cents'] as num?) ?? 0).toInt();
-    final curQ2 = curMonthly > 0 ? (curMonthly - (curQ1 > 0 ? curQ1 : (curMonthly ~/ 2))).clamp(0, curMonthly) : 0;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-      children: [
-        // Tarjeta Idioma (Español / English en vivo)
-        _iosCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  _iconBadge(CupertinoIcons.globe, _Ios.blue, _Ios.blueSoft),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(S.t('sync.lang_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-                        Text(S.t('sync.lang_sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: CupertinoSlidingSegmentedControl<String>(
-                  key: const Key('lang_switcher'),
-                  groupValue: S.lang,
-                  backgroundColor: const Color(0xFFE5E5EA),
-                  children: const {
-                    'es': Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Español', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                    'en': Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('English', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                  },
-                  onValueChanged: (v) async {
-                    if (v == null) return;
-                    await S.setLang(v);
-                    await _reload();
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // Tarjeta Perfiles independientes (varias personas en este mismo celular)
-        _iosCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  _iconBadge(CupertinoIcons.person_2_fill, _Ios.indigo, _Ios.indigoSoft),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(S.t('sync.profiles_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-                        Text(
-                          S.tf('sync.profiles_sub', [
-                            widget.repo.profileSlots.length,
-                            widget.repo.profileSlots.length == 1 ? S.t('sync.profile_1') : S.t('sync.profile_n'),
-                          ]),
-                          style: const TextStyle(color: _Ios.muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ...widget.repo.profileSlots.map((slot) {
-                final active = slot.id == widget.repo.activeProfileSlotId;
-                final ini = slot.label.trim().isNotEmpty ? slot.label.trim().substring(0, 1).toUpperCase() : 'P';
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Material(
-                    color: active ? _Ios.blueSoft : _Ios.bg,
-                    borderRadius: BorderRadius.circular(13),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      dense: true,
-                      onTap: active
-                          ? null
-                          : () async {
-                              await widget.repo.switchProfile(slot.id);
-                              setState(() {
-                                _tab = 0;
-                                _loading = true;
-                              });
-                              await _reload();
-                              _toast(S.tf('sync.profile_switched', [slot.label]));
-                            },
-                      leading: CircleAvatar(
-                        radius: 17,
-                        backgroundColor: Color(slot.colorHex),
-                        child: Text(ini, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
-                      ),
-                      title: Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                      subtitle: Text(
-                        active ? S.t('sync.active_now') : S.t('sync.tap_switch'),
-                        style: TextStyle(fontSize: 11.5, color: active ? _Ios.blue : _Ios.muted),
-                      ),
-                      trailing: active
-                          ? const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.blue, size: 20)
-                          : const Icon(CupertinoIcons.chevron_right, color: _Ios.subtle, size: 16),
-                    ),
-                  ),
-                );
-              }),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _showCreateProfileSheet,
-                      icon: const Icon(CupertinoIcons.person_add_solid, size: 17),
-                      label: Text(S.t('sync.add_profile')),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: _showProfileSwitcherSheet,
-                    child: Text(S.t('sync.manage')),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // Tarjeta Salario Mensual / Quincenas desiguales
-        _iosCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  _iconBadge(CupertinoIcons.calendar_today, _Ios.green, _Ios.greenSoft),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(S.t('sync.salary_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-                        Text(
-                          curMonthly > 0
-                              ? (curCycle == 'quincenal'
-                                  ? S.tf('sync.salary_summary_semi', [
-                                      S.cycleLabel(curCycle).toUpperCase(),
-                                      Money.formatUsd(curMonthly),
-                                      Money.formatUsd(curQ1 > 0 ? curQ1 : curMonthly ~/ 2),
-                                      Money.formatUsd(curQ2),
-                                    ])
-                                  : S.tf('sync.salary_summary_monthly', [
-                                      S.cycleLabel(curCycle).toUpperCase(),
-                                      Money.formatUsd(curMonthly),
-                                    ]))
-                              : S.tf('sync.salary_summary_cycle', [S.cycleLabel(curCycle).toUpperCase()]),
-                          style: const TextStyle(color: _Ios.muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _showSalaryCycleSheet,
-                  icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 18),
-                  label: Text(S.t('sync.salary_btn')),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        _iosCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  _iconBadge(CupertinoIcons.wifi, _Ios.blue, _Ios.blueSoft),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(S.t('sync.lan_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-                        Text(
-                          _pendingSync > 0 ? S.tf('sync.lan_pending', [_pendingSync]) : S.t('sync.lan_synced'),
-                          style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final found = await widget.repo.discoverPcOnLan();
-                    if (found != null) {
-                      urlCtrl.text = found['lan_url'] ?? '';
-                      await widget.repo.saveLanConfig(urlCtrl.text, pinCtrl.text);
-                      _toast(S.tf('sync.found_pc', [found['device_name'] ?? '']));
-                    } else {
-                      _toast(S.t('sync.not_found'), error: true);
-                    }
-                  },
-                  icon: const Icon(CupertinoIcons.radiowaves_right, size: 18),
-                  label: Text(S.t('sync.discover')),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(controller: urlCtrl, decoration: InputDecoration(labelText: S.t('sync.url_label'), hintText: 'http://192.168.1.X:8787')),
-              const SizedBox(height: 10),
-              TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: S.t('sync.pin_label'))),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () async {
-                    try {
-                      await widget.repo.saveLanConfig(urlCtrl.text, pinCtrl.text);
-                      final res = await widget.repo.syncWithPcLan();
-                      await _reload();
-                      _toast(S.tf('sync.done', [res['pushed'] ?? 0, res['received'] ?? 0]));
-                    } catch (e) {
-                      _toast(e.toString(), error: true);
-                    }
-                  },
-                  icon: const Icon(CupertinoIcons.arrow_2_circlepath, size: 18),
-                  label: Text(S.t('sync.sync_now')),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                S.tf('sync.last_sync', [widget.repo.lastSyncAt.isEmpty ? S.t('sync.never') : widget.repo.lastSyncAt.replaceAll('T', ' ').replaceAll('Z', '')]),
-                style: const TextStyle(color: _Ios.subtle, fontSize: 11.5),
-              ),
-            ],
-          ),
-        ),
-      ],
+    return SettingsView(
+      repo: widget.repo,
+      profile: _profile,
+      pendingSync: _pendingSync,
+      onReload: _reload,
+      onRequestSwitchProfile: _requestSwitchProfile,
+      onOpenProfileManager: _showProfileSwitcherSheet,
+      onOpenCreateProfile: _showCreateProfileSheet,
+      onOpenSalarySheet: _showSalaryCycleSheet,
+      onIgnoreNextResume: () => _ignoreNextResume = true,
+      onToast: _toast,
     );
   }
 
@@ -2083,40 +1954,37 @@ class _HomeShellState extends State<HomeShell> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(S.t('sheet.switch_profile'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(S.t('sheet.switch_profile'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: _Ios.ink)),
               Text(
                 S.t('sheet.switch_sub'),
-                style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
+                style: TextStyle(color: _Ios.muted, fontSize: 12.5),
               ),
               const SizedBox(height: 14),
               ...slots.map((slot) {
                 final isActive = slot.id == activeId;
                 final ini = slot.label.trim().isNotEmpty ? slot.label.trim().substring(0, 1).toUpperCase() : 'P';
+                final sHasAvatar = slot.avatarPath.isNotEmpty && File(slot.avatarPath).existsSync();
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Material(
-                    color: isActive ? _Ios.blueSoft : _Ios.bg,
+                    color: isActive ? _Ios.blueSoft : _Ios.elevated,
                     borderRadius: BorderRadius.circular(14),
                     clipBehavior: Clip.antiAlias,
                     child: ListTile(
                       onTap: () async {
-                        if (isActive) {
-                          Navigator.pop(ctx);
-                          return;
-                        }
                         Navigator.pop(ctx);
-                        setState(() => _loading = true);
-                        await widget.repo.switchProfile(slot.id);
-                        setState(() => _tab = 0);
-                        await _reload();
-                        _toast(S.tf('sync.profile_switched', [slot.label]));
+                        if (isActive) return;
+                        await _requestSwitchProfile(slot);
                       },
                       leading: CircleAvatar(
                         radius: 19,
                         backgroundColor: Color(slot.colorHex),
-                        child: Text(ini, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+                        backgroundImage: sHasAvatar ? FileImage(File(slot.avatarPath)) : null,
+                        child: sHasAvatar
+                            ? null
+                            : Text(ini, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
                       ),
-                      title: Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      title: Text(slot.label, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: _Ios.ink)),
                       subtitle: Text(
                         isActive ? S.t('sheet.profile_active') : S.t('sheet.profile_tap'),
                         style: TextStyle(fontSize: 12, color: isActive ? _Ios.blue : _Ios.muted),
@@ -2125,11 +1993,11 @@ class _HomeShellState extends State<HomeShell> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (isActive)
-                            const Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.blue, size: 22),
+                            Icon(CupertinoIcons.checkmark_circle_fill, color: _Ios.blue, size: 22),
                           if (slots.length > 1)
                             IconButton(
                               tooltip: S.t('sheet.profile_del_tip'),
-                              icon: const Icon(CupertinoIcons.trash, size: 18, color: _Ios.red),
+                              icon: Icon(CupertinoIcons.trash, size: 18, color: _Ios.red),
                               onPressed: () async {
                                 final ok = await showDialog<bool>(
                                   context: ctx,
@@ -2194,7 +2062,7 @@ class _HomeShellState extends State<HomeShell> {
             Text(S.t('sheet.new_profile'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             Text(
               S.t('sheet.new_profile_sub'),
-              style: const TextStyle(color: _Ios.muted, fontSize: 12.5),
+              style: TextStyle(color: _Ios.muted, fontSize: 12.5),
             ),
             const SizedBox(height: 14),
             TextField(
@@ -2207,7 +2075,7 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
             const SizedBox(height: 14),
-            Text(S.t('sheet.avatar_color'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            Text(S.t('sheet.avatar_color'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _Ios.muted)),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2257,7 +2125,7 @@ class _HomeShellState extends State<HomeShell> {
       color: _Ios.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: _Ios.border, width: 0.8),
+        side: BorderSide(color: _Ios.border, width: 0.8),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: padding, child: child),
@@ -2289,13 +2157,13 @@ class _HomeShellState extends State<HomeShell> {
         padding: const EdgeInsets.only(left: 4),
         child: Text(
           text,
-          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: _Ios.subtle),
+          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: _Ios.subtle),
         ),
       );
 
   Widget _miniStat(String label, String val, Color color) => Column(
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: _Ios.subtle, fontWeight: FontWeight.w500)),
+          Text(label, style: TextStyle(fontSize: 11, color: _Ios.subtle, fontWeight: FontWeight.w500)),
           const SizedBox(height: 3),
           Text(
             val,
@@ -2319,7 +2187,7 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             _iconBadge(icon, color, bg, size: 36),
             const SizedBox(height: 7),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.ink)),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.ink)),
           ],
         ),
       ),
@@ -2333,7 +2201,7 @@ class _HomeShellState extends State<HomeShell> {
     required IconData icon,
     required Color iconColor,
     required Color iconBg,
-    Color amountColor = _Ios.ink,
+    Color? amountColor,
   }) {
     return _iosCard(
       padding: const EdgeInsets.all(14),
@@ -2345,7 +2213,7 @@ class _HomeShellState extends State<HomeShell> {
             children: [
               _iconBadge(icon, iconColor, iconBg, size: 30),
               const SizedBox(width: 8),
-              Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ios.muted)),
+              Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ios.muted)),
             ],
           ),
           Column(
@@ -2353,9 +2221,9 @@ class _HomeShellState extends State<HomeShell> {
             children: [
               Text(
                 amount,
-                style: TextStyle(fontSize: 18.5, fontWeight: FontWeight.w700, color: amountColor, fontFeatures: const [FontFeature.tabularFigures()]),
+                style: TextStyle(fontSize: 18.5, fontWeight: FontWeight.w700, color: amountColor ?? _Ios.ink, fontFeatures: const [FontFeature.tabularFigures()]),
               ),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: _Ios.subtle)),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _Ios.subtle)),
             ],
           ),
         ],
@@ -2395,13 +2263,13 @@ class _HomeShellState extends State<HomeShell> {
               margin: const EdgeInsets.only(left: 6),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(color: _Ios.amberSoft, borderRadius: BorderRadius.circular(6)),
-              child: Text(S.t('dash.ant'), style: const TextStyle(color: _Ios.amber, fontSize: 10, fontWeight: FontWeight.w700)),
+              child: Text(S.t('dash.ant'), style: TextStyle(color: _Ios.amber, fontSize: 10, fontWeight: FontWeight.w700)),
             ),
         ],
       ),
       subtitle: Text(
         '${S.categoryLabel(t['category'] as String?)} · $shortOcc',
-        style: const TextStyle(color: _Ios.subtle, fontSize: 12),
+        style: TextStyle(color: _Ios.subtle, fontSize: 12),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2412,7 +2280,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
           if (allowEditDelete)
             IconButton(
-              icon: const Icon(CupertinoIcons.trash, size: 17, color: _Ios.subtle),
+              icon: Icon(CupertinoIcons.trash, size: 17, color: _Ios.subtle),
               onPressed: () async {
                 await widget.repo.deleteTransaction(t['id'] as String);
                 _reload();
@@ -2439,7 +2307,7 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             Text(S.t('salary.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             Text(S.t('salary.sub'),
-                style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+                style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: cycle,
@@ -2542,7 +2410,7 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 Row(
                   children: [
-                    const Icon(CupertinoIcons.flame_fill, color: _Ios.amber, size: 19),
+                    Icon(CupertinoIcons.flame_fill, color: _Ios.amber, size: 19),
                     const SizedBox(width: 8),
                     Text(S.t('sheet.mark_ant'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
@@ -2604,7 +2472,7 @@ class _HomeShellState extends State<HomeShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(S.t('sheet.edit_tx'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            Text(S.t('sheet.edit_tx_sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            Text(S.t('sheet.edit_tx_sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: ['expense', 'income', 'bonus', 'transfer'].contains(txType) ? txType : 'expense',
@@ -2756,7 +2624,7 @@ class _HomeShellState extends State<HomeShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(S.t('tr.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            Text(S.t('tr.sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            Text(S.t('tr.sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -2868,7 +2736,7 @@ class _HomeShellState extends State<HomeShell> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(S.t('bonus.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          Text(S.t('bonus.sub'), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+          Text(S.t('bonus.sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
           TextField(
             controller: amt,
@@ -2963,7 +2831,7 @@ class _HomeShellState extends State<HomeShell> {
             const SizedBox(height: 10),
             TextField(controller: desc, decoration: InputDecoration(labelText: S.t('prod.desc_lbl'), hintText: S.t('prod.desc_hint'))),
             const SizedBox(height: 12),
-            Text(S.t('prod.store_lbl'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            Text(S.t('prod.store_lbl'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -3095,6 +2963,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
 
   @override
   Widget build(BuildContext context) {
+    _Ios.sync(context);
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -3118,7 +2987,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                 width: 170,
                 child: CupertinoSlidingSegmentedControl<String>(
                   groupValue: S.lang,
-                  backgroundColor: const Color(0xFFE5E5EA),
+                  backgroundColor: _Ios.segBg, thumbColor: _Ios.isDark ? const Color(0xFF3A3A3C) : Colors.white,
                   children: const {
                     'es': Padding(padding: EdgeInsets.symmetric(vertical: 5), child: Text('ES', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
                     'en': Padding(padding: EdgeInsets.symmetric(vertical: 5), child: Text('EN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
@@ -3140,7 +3009,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
             const Text('PersonalBank', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -0.8)),
             const SizedBox(height: 4),
             Text(S.t('onb.tagline'),
-                textAlign: TextAlign.center, style: const TextStyle(color: _Ios.muted, fontSize: 14)),
+                textAlign: TextAlign.center, style: TextStyle(color: _Ios.muted, fontSize: 14)),
             const SizedBox(height: 24),
 
             // Tarjeta principal: Traer datos de la PC
@@ -3160,7 +3029,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(color: _Ios.blueSoft, borderRadius: BorderRadius.circular(11)),
-                        child: const Icon(CupertinoIcons.wifi, color: _Ios.blue, size: 20),
+                        child: Icon(CupertinoIcons.wifi, color: _Ios.blue, size: 20),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -3168,7 +3037,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(S.t('onb.sync_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                            Text(S.t('onb.sync_sub'), style: const TextStyle(fontSize: 12, color: _Ios.muted)),
+                            Text(S.t('onb.sync_sub'), style: TextStyle(fontSize: 12, color: _Ios.muted)),
                           ],
                         ),
                       ),
@@ -3208,7 +3077,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
               color: _Ios.card,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
-                side: const BorderSide(color: _Ios.border, width: 0.8),
+                side: BorderSide(color: _Ios.border, width: 0.8),
               ),
               clipBehavior: Clip.antiAlias,
               child: Padding(

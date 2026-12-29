@@ -56,19 +56,22 @@ class UserProfileSlot {
   final String label;
   final String dbFile;
   final int colorHex;
+  final String avatarPath;
 
   const UserProfileSlot({
     required this.id,
     required this.label,
     required this.dbFile,
     required this.colorHex,
+    this.avatarPath = '',
   });
 
-  UserProfileSlot copyWith({String? label, int? colorHex}) => UserProfileSlot(
+  UserProfileSlot copyWith({String? label, int? colorHex, String? avatarPath}) => UserProfileSlot(
         id: id,
         label: label ?? this.label,
         dbFile: dbFile,
         colorHex: colorHex ?? this.colorHex,
+        avatarPath: avatarPath ?? this.avatarPath,
       );
 
   Map<String, dynamic> toJson() => {
@@ -76,6 +79,7 @@ class UserProfileSlot {
         'label': label,
         'db_file': dbFile,
         'color_hex': colorHex,
+        'avatar_path': avatarPath,
       };
 
   factory UserProfileSlot.fromJson(Map<String, dynamic> json) => UserProfileSlot(
@@ -83,6 +87,7 @@ class UserProfileSlot {
         label: (json['label'] as String?) ?? 'Principal',
         dbFile: (json['db_file'] as String?) ?? 'bovedalocal_android.db',
         colorHex: ((json['color_hex'] as num?) ?? 0xFF007AFF).toInt(),
+        avatarPath: (json['avatar_path'] as String?) ?? '',
       );
 }
 

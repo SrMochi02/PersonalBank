@@ -20,6 +20,7 @@ public final class SyncService {
         TABLE_COLUMNS.put("profile", List.of(
                 "id", "name", "currency", "cycle_type", "cutoff_day", "anchor_date",
                 "onboarding_completed", "monthly_salary_cents", "first_half_salary_cents",
+                "full_name", "birth_date", "age",
                 "created_at", "updated_hlc", "device_id", "deleted_at"
         ));
         TABLE_COLUMNS.put("accounts", List.of(
