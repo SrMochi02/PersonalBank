@@ -47,6 +47,7 @@ class BovedaConst {
     'savings_pots',
     'savings_goals',
     'savings_movements',
+    'quick_expenses',
   ];
 }
 

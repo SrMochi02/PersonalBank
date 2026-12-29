@@ -62,6 +62,10 @@ public final class SyncService {
                 "id", "pot_id", "goal_id", "move_type", "amount_cents", "note", "source_account_id",
                 "occurred_at", "created_at", "updated_hlc", "device_id", "deleted_at"
         ));
+        TABLE_COLUMNS.put("quick_expenses", List.of(
+                "id", "name", "amount_cents", "category", "account_id", "is_ant_expense",
+                "frequency", "created_at", "updated_hlc", "device_id", "deleted_at"
+        ));
     }
 
     private final Database db;

@@ -1483,4 +1483,258 @@ class BovedaRepository {
       'conflicts': (data['conflicts'] as List?)?.length ?? 0,
     };
   }
+
+  // ---------------- GASTOS RÁPIDOS / RECURRENTES (1 TOQUE CON +) ----------------
+  Future<List<Map<String, Object?>>> listQuickExpenses() async {
+    final db = await LocalDatabase.instance;
+    return db.query('quick_expenses', where: 'deleted_at IS NULL', orderBy: 'created_at ASC');
+  }
+
+  Future<void> upsertQuickExpense({
+    String? id,
+    required String name,
+    required int amountCents,
+    required String category,
+    required String accountId,
+    bool isAntExpense = false,
+    String frequency = 'monthly',
+  }) async {
+    if (name.trim().isEmpty || amountCents <= 0) return;
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final recId = id ?? Ids.uuidV7();
+    await _putAndTrack(db, 'quick_expenses', {
+      'id': recId,
+      'name': name.trim(),
+      'amount_cents': amountCents,
+      'category': category.trim().isEmpty ? 'Otros' : category.trim(),
+      'account_id': accountId,
+      'is_ant_expense': isAntExpense ? 1 : 0,
+      'frequency': frequency,
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+  }
+
+  Future<void> deleteQuickExpense(String id) async {
+    final db = await LocalDatabase.instance;
+    final rows = await db.query('quick_expenses', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final copy = Map<String, Object?>.from(rows.first);
+    copy['deleted_at'] = Ids.nowIso();
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'quick_expenses', copy);
+  }
+
+  /// Registra el gasto rápido en 1 toque y devuelve el id de la transacción creada (para Undo rápido).
+  Future<String?> triggerQuickExpense(Map<String, Object?> qe) async {
+    final amt = ((qe['amount_cents'] as num?) ?? 0).toInt();
+    if (amt <= 0) return null;
+    final txId = Ids.uuidV7();
+    final db = await LocalDatabase.instance;
+    final ts = Ids.nowIso();
+    final nowLocal = DateTime.now();
+    final localOcc = '${nowLocal.year}-${nowLocal.month.toString().padLeft(2, "0")}-${nowLocal.day.toString().padLeft(2, "0")}T${nowLocal.hour.toString().padLeft(2, "0")}:${nowLocal.minute.toString().padLeft(2, "0")}:${nowLocal.second.toString().padLeft(2, "0")}';
+    final name = (qe['name'] as String?) ?? 'Gasto';
+    final cat = (qe['category'] as String?) ?? 'Otros';
+    final accId = (qe['account_id'] as String?) ?? BovedaConst.accCashId;
+    final isAnt = ((qe['is_ant_expense'] as num?) ?? 0).toInt() == 1;
+
+    await _putAndTrack(db, 'transactions', {
+      'id': txId,
+      'tx_type': 'expense',
+      'account_id': accId,
+      'target_account_id': null,
+      'total_cents': amt,
+      'category': cat,
+      'subcategory': '',
+      'description': name,
+      'occurred_at': localOcc,
+      'is_ant_expense': isAnt ? 1 : 0,
+      'audit_note': 'Gasto rápido',
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+    await _putAndTrack(db, 'transaction_items', {
+      'id': Ids.uuidV7(),
+      'transaction_id': txId,
+      'product_name': name,
+      'quantity': 1.0,
+      'unit_price_cents': amt,
+      'subtotal_cents': amt,
+      'category': cat,
+      'subcategory': '',
+      'is_ant_expense': isAnt ? 1 : 0,
+      'store_name': '',
+      'product_id': null,
+      'created_at': ts,
+      'updated_hlc': Ids.nextHlc(deviceId),
+      'device_id': deviceId,
+      'deleted_at': null,
+    });
+    return txId;
+  }
+
+  // ---------------- PAPELERA (UNDO / RESTAURAR REGISTROS ELIMINADOS) ----------------
+  Future<List<Map<String, dynamic>>> listTrash() async {
+    final db = await LocalDatabase.instance;
+    final out = <Map<String, dynamic>>[];
+
+    final txs = await db.query('transactions', where: 'deleted_at IS NOT NULL', orderBy: 'deleted_at DESC', limit: 60);
+    for (final r in txs) {
+      final desc = (r['description'] as String?) ?? '';
+      final cat = (r['category'] as String?) ?? 'Otros';
+      out.add({
+        'table': 'transactions',
+        'id': r['id'] as String,
+        'title': desc.isNotEmpty ? desc : cat,
+        'subtitle': '${r['tx_type']} · $cat',
+        'amount_cents': ((r['total_cents'] as num?) ?? 0).toInt(),
+        'deleted_at': (r['deleted_at'] as String?) ?? '',
+      });
+    }
+    final prods = await db.query('products', where: 'deleted_at IS NOT NULL', orderBy: 'deleted_at DESC', limit: 30);
+    for (final r in prods) {
+      out.add({
+        'table': 'products',
+        'id': r['id'] as String,
+        'title': (r['name'] as String?) ?? '',
+        'subtitle': (r['store_name'] as String?) ?? '',
+        'amount_cents': ((r['price_cents'] as num?) ?? 0).toInt(),
+        'deleted_at': (r['deleted_at'] as String?) ?? '',
+      });
+    }
+    final goals = await db.query('savings_goals', where: 'deleted_at IS NOT NULL', orderBy: 'deleted_at DESC', limit: 20);
+    for (final r in goals) {
+      out.add({
+        'table': 'savings_goals',
+        'id': r['id'] as String,
+        'title': (r['name'] as String?) ?? '',
+        'subtitle': 'Meta',
+        'amount_cents': ((r['target_cents'] as num?) ?? 0).toInt(),
+        'deleted_at': (r['deleted_at'] as String?) ?? '',
+      });
+    }
+    final qes = await db.query('quick_expenses', where: 'deleted_at IS NOT NULL', orderBy: 'deleted_at DESC', limit: 20);
+    for (final r in qes) {
+      out.add({
+        'table': 'quick_expenses',
+        'id': r['id'] as String,
+        'title': (r['name'] as String?) ?? '',
+        'subtitle': (r['category'] as String?) ?? '',
+        'amount_cents': ((r['amount_cents'] as num?) ?? 0).toInt(),
+        'deleted_at': (r['deleted_at'] as String?) ?? '',
+      });
+    }
+    out.sort((a, b) => (b['deleted_at'] as String).compareTo(a['deleted_at'] as String));
+    return out;
+  }
+
+  Future<void> restoreFromTrash(String table, String id) async {
+    const allowed = {'transactions', 'products', 'savings_goals', 'savings_pots', 'savings_movements', 'quick_expenses'};
+    if (!allowed.contains(table)) return;
+    final db = await LocalDatabase.instance;
+    final rows = await db.query(table, where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final copy = Map<String, Object?>.from(rows.first);
+    copy['deleted_at'] = null;
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, table, copy);
+
+    if (table == 'transactions') {
+      final items = await db.query('transaction_items', where: 'transaction_id = ?', whereArgs: [id]);
+      for (final it in items) {
+        final ic = Map<String, Object?>.from(it);
+        ic['deleted_at'] = null;
+        ic['updated_hlc'] = Ids.nextHlc(deviceId);
+        ic['device_id'] = deviceId;
+        await _putAndTrack(db, 'transaction_items', ic);
+      }
+    }
+  }
+
+  Future<void> emptyTrash() async {
+    final db = await LocalDatabase.instance;
+    await db.transaction((txn) async {
+      for (final t in ['transaction_items', 'transactions', 'products', 'savings_movements', 'savings_goals', 'savings_pots', 'quick_expenses']) {
+        await txn.delete(t, where: 'deleted_at IS NOT NULL');
+      }
+    });
+  }
+
+  // ---------------- COPIA DE SEGURIDAD Y RESTAURACIÓN JSON ----------------
+  Future<String> exportBackupJson() async {
+    final db = await LocalDatabase.instance;
+    final changes = <String, List<Map<String, Object?>>>{};
+    for (final t in BovedaConst.syncTables) {
+      changes[t] = await db.query(t);
+    }
+    return const JsonEncoder.withIndent('  ').convert({
+      'app': 'PersonalBank',
+      'schema_version': 6,
+      'profile_label': activeProfileSlot.label,
+      'exported_at': Ids.nowIso(),
+      'changes': changes,
+    });
+  }
+
+  Future<int> importBackupJson(String rawJson) async {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic> || decoded['changes'] is! Map) {
+      throw Exception('Archivo de copia de seguridad inválido');
+    }
+    final changes = Map<String, dynamic>.from(decoded['changes'] as Map);
+    final db = await LocalDatabase.instance;
+    int restored = 0;
+    await db.transaction((txn) async {
+      for (final table in BovedaConst.syncTables) {
+        final rows = (changes[table] as List<dynamic>?) ?? [];
+        for (final raw in rows) {
+          final row = Map<String, Object?>.from(raw as Map);
+          await txn.insert(table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+          restored++;
+        }
+      }
+    });
+    return restored;
+  }
+
+  // ---------------- SERIE DIARIA (ÚLTIMOS 7 DÍAS) PARA GRÁFICAS ----------------
+  Future<List<Map<String, dynamic>>> getLast7DaysSpend() async {
+    final db = await LocalDatabase.instance;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = today.subtract(const Duration(days: 6));
+    String fmt(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, "0")}-${d.day.toString().padLeft(2, "0")}';
+    final byDay = <String, int>{};
+    for (int i = 0; i < 7; i++) {
+      byDay[fmt(start.add(Duration(days: i)))] = 0;
+    }
+    final rows = await db.rawQuery(
+      "SELECT substr(occurred_at, 1, 10) AS d, COALESCE(SUM(total_cents), 0) AS s "
+      "FROM transactions WHERE deleted_at IS NULL AND tx_type = 'expense' "
+      "AND substr(occurred_at, 1, 10) >= ? AND substr(occurred_at, 1, 10) <= ? GROUP BY d",
+      [fmt(start), fmt(today)],
+    );
+    for (final r in rows) {
+      final d = r['d'] as String?;
+      if (d != null && byDay.containsKey(d)) {
+        byDay[d] = ((r['s'] as num?) ?? 0).toInt();
+      }
+    }
+    return byDay.entries.map((e) {
+      final parts = e.key.split('-');
+      return {
+        'date': e.key,
+        'label': '${parts[2]}/${parts[1]}',
+        'spent_cents': e.value,
+      };
+    }).toList();
+  }
 }

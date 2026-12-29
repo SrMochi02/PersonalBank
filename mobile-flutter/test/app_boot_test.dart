@@ -165,6 +165,42 @@ class _FakeRepo extends BovedaRepository {
 
   @override
   Future<Map<String, int>> getTodayExpensesSummary() async => {'count': 2, 'total_cents': 750, 'ant_cents': 350};
+
+  @override
+  Future<List<Map<String, Object?>>> listQuickExpenses() async => [
+        {
+          'id': 'qe1',
+          'name': 'Energía Eléctrica',
+          'amount_cents': 3250,
+          'category': 'Servicios',
+          'account_id': BovedaConst.accDebitId,
+          'is_ant_expense': 0,
+          'frequency': 'monthly',
+        },
+      ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getLast7DaysSpend() async => [
+        {'date': '2026-12-22', 'label': '22/12', 'spent_cents': 500},
+        {'date': '2026-12-23', 'label': '23/12', 'spent_cents': 1200},
+        {'date': '2026-12-24', 'label': '24/12', 'spent_cents': 0},
+        {'date': '2026-12-25', 'label': '25/12', 'spent_cents': 900},
+        {'date': '2026-12-26', 'label': '26/12', 'spent_cents': 450},
+        {'date': '2026-12-27', 'label': '27/12', 'spent_cents': 1500},
+        {'date': '2026-12-28', 'label': '28/12', 'spent_cents': 750},
+      ];
+
+  @override
+  Future<List<Map<String, dynamic>>> listTrash() async => [
+        {
+          'table': 'transactions',
+          'id': 'del1',
+          'title': 'Gasto borrado',
+          'subtitle': 'expense · Otros',
+          'amount_cents': 450,
+          'deleted_at': '2026-12-28T10:00:00Z',
+        },
+      ];
 }
 
 void main() {
@@ -274,19 +310,28 @@ void main() {
     final repo = _FakeRepo(hasProfile: true);
     await repo.init();
 
-    // 1. Probar pantalla de Ajustes y cambio a Modo Oscuro iOS
+    // 1. Probar pantalla de Ajustes organizada en sub-pantallas y cambio a Modo Oscuro
     await tester.pumpWidget(BovedaLocalApp(repo: repo));
     await tester.pumpAndSettle();
+    expect(find.text('GASTOS RÁPIDOS'), findsOneWidget);
+    expect(find.text('Energía Eléctrica'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('settings_btn')));
     await tester.pumpAndSettle();
-    expect(find.text('MI PERFIL'), findsOneWidget);
-    expect(find.text('APARIENCIA E IDIOMA'), findsOneWidget);
+    expect(find.byKey(const Key('settings_appearance_row')), findsOneWidget);
+    expect(find.byKey(const Key('settings_security_row')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('settings_appearance_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('theme_switcher')), findsOneWidget);
 
     await AppTheme.setMode('dark');
     await tester.pumpAndSettle();
     expect(AppTheme.mode, ThemeMode.dark);
     expect(IosPalette.dark.bg, const Color(0xFF000000));
+
+    // Verificar duración de sesión por defecto de 15 minutos
+    expect(await SecurityService.getSessionTimeoutMinutes(), 15);
 
     // 2. Activar PIN en el perfil y verificar que la app bloquea al abrir hasta ingresar el PIN correcto
     await SecurityService.setCustomPin('default', '4829');

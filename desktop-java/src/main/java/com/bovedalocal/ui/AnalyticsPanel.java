@@ -37,6 +37,8 @@ public final class AnalyticsPanel extends JPanel {
     private final JLabel lblExtraSub = BankingTheme.mutedLabel("");
 
     private final JPanel tipsBox = new JPanel();
+    private final ChartsWidgets.DonutChartPanel donutChart = new ChartsWidgets.DonutChartPanel();
+    private final ChartsWidgets.DailyBarsChartPanel barsChart = new ChartsWidgets.DailyBarsChartPanel();
 
     private final DefaultTableModel cutsModel = new DefaultTableModel(
             new String[]{I18n.t("an.col.cut_what"), I18n.t("dash.col.category"), I18n.t("an.col.times"), I18n.t("an.col.spent"), I18n.t("an.col.why"), I18n.t("an.col.extra")}, 0) {
@@ -109,6 +111,24 @@ public final class AnalyticsPanel extends JPanel {
         ));
         topCard.add(tipsBox, BorderLayout.SOUTH);
         stack.add(topCard);
+        stack.add(Box.createVerticalStrut(14));
+
+        // GRÁFICAS VECTORIALES NATIVAS (DONA POR CATEGORÍA + BARRAS 7 DÍAS)
+        JPanel chartsGrid = new JPanel(new GridLayout(1, 2, 14, 0));
+        chartsGrid.setOpaque(false);
+        chartsGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel donutCard = BankingTheme.card(new BorderLayout(0, 8));
+        donutCard.add(BankingTheme.colorDotTitle(I18n.t("chart.donut_title"), BankingTheme.ACCENT), BorderLayout.NORTH);
+        donutCard.add(donutChart, BorderLayout.CENTER);
+        chartsGrid.add(donutCard);
+
+        JPanel barsCard = BankingTheme.card(new BorderLayout(0, 8));
+        barsCard.add(BankingTheme.colorDotTitle(I18n.t("chart.bars_title"), BankingTheme.EMERALD), BorderLayout.NORTH);
+        barsCard.add(barsChart, BorderLayout.CENTER);
+        chartsGrid.add(barsCard);
+
+        stack.add(chartsGrid);
         stack.add(Box.createVerticalStrut(14));
 
         JPanel midGrid = new JPanel(new GridLayout(1, 2, 14, 0));
@@ -236,16 +256,21 @@ public final class AnalyticsPanel extends JPanel {
         }
 
         catModel.setRowCount(0);
+        java.util.List<ChartsWidgets.Slice> slices = new java.util.ArrayList<>();
         for (CategoryStatus st : diag.categoryBreakdown()) {
             if (st.spentCents() <= 0) continue;
+            String localizedCat = I18n.categoryLabel(st.category());
+            slices.add(new ChartsWidgets.Slice(localizedCat, st.spentCents()));
             double share = diag.incomeCents() > 0 ? Math.round((st.spentCents() * 1000.0) / diag.incomeCents()) / 10.0 : 0.0;
             String status = st.exceeded()
                     ? I18n.tf("an.status.exceeded", Money.formatUsd(st.excessCents()))
                     : (st.thresholdCents() != null ? I18n.tf("an.status.within", Money.formatUsd(st.thresholdCents())) : I18n.t("an.status.none"));
             catModel.addRow(new Object[]{
-                    I18n.categoryLabel(st.category()), Money.formatUsd(st.spentCents()), share + "%", status
+                    localizedCat, Money.formatUsd(st.spentCents()), share + "%", status
             });
         }
+        donutChart.setData(slices);
+        barsChart.setData(ctx.extras.getLast7DaysSpend(LocalDate.now()));
 
         budgetModel.setRowCount(0);
         for (CategoryBudget b : ctx.analytics.listCategoryBudgets()) {

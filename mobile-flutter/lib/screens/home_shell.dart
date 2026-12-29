@@ -7,7 +7,9 @@ import '../core/models.dart';
 import '../services/boveda_services.dart';
 import '../services/reminder_service.dart';
 import '../services/security_service.dart';
+import '../widgets/charts_widgets.dart';
 import 'settings_screen.dart';
+import 'trash_backup_screens.dart';
 
 /// Paleta dinámica estilo Apple iOS (Light & OLED True-Black Dark Mode).
 class _Ios {
@@ -58,7 +60,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   UserProfileSlot? _pendingSwitchTarget;
   ProfileLockConfig? _pendingSwitchLockCfg;
   bool _ignoreNextResume = false;
-  bool _wasPaused = false;
+  DateTime? _pausedAt;
 
   Map<String, dynamic> _balances = {};
   Map<String, dynamic> _analytics = {};
@@ -66,8 +68,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   List<Map<String, Object?>> _txs = [];
   List<Map<String, Object?>> _products = [];
   List<Map<String, dynamic>> _comparisons = [];
+  List<Map<String, Object?>> _quickExpenses = [];
+  List<Map<String, dynamic>> _last7Days = [];
   int _pendingSync = 0;
-  int _ledgerSegment = 0; // 0 = Todos, 1 = Hormiga
+  String _ledgerSearch = '';
+  String _ledgerTypeFilter = 'all'; // all, expense, income, ant, transfer
+  String _ledgerCatFilter = '';
+  String _ledgerAccFilter = '';
   int _prodSegment = 0; // 0 = Mis Productos, 1 = Comparador
   int _analyticsSegment = 0; // 0 = Ciclo, 1 = Mes, 2 = Todo
   String _prodSearch = '';
@@ -89,20 +96,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _wasPaused = true;
-    } else if (state == AppLifecycleState.resumed && _wasPaused) {
-      _wasPaused = false;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _pausedAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed && _pausedAt != null) {
+      final elapsed = DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
       if (_ignoreNextResume) {
         _ignoreNextResume = false;
         return;
       }
-      _checkReLockOnResume();
+      _checkReLockOnResume(elapsed);
     }
   }
 
-  Future<void> _checkReLockOnResume() async {
+  Future<void> _checkReLockOnResume(Duration elapsed) async {
     if (_loading || _needsOnboarding || _locked || _pendingSwitchTarget != null) return;
+    final timeoutMin = await SecurityService.getSessionTimeoutMinutes();
+    if (timeoutMin > 0 && elapsed.inMinutes < timeoutMin) return;
     final cfg = await SecurityService.getConfig(widget.repo.activeProfileSlotId);
     if (!mounted) return;
     if (cfg.isProtected) {
@@ -152,9 +162,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final bal = await widget.repo.getBalancesSummary();
       final an = await widget.repo.getCycleAndMonthlyAnalytics();
       final vlt = await widget.repo.getVaultSummary();
-      final txs = await widget.repo.listTransactions(antOnly: _ledgerSegment == 1);
+      final txs = await widget.repo.listTransactions(antOnly: false);
       final prods = await widget.repo.listProducts(_prodSearch);
       final comp = await widget.repo.compareBasket(_prodSearch);
+      final qes = await widget.repo.listQuickExpenses();
+      final days7 = await widget.repo.getLast7DaysSpend();
       final pending = await widget.repo.pendingOutboxCount();
 
       if (!_initialLockChecked && !skipLockCheck && prof != null) {
@@ -188,6 +200,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _txs = txs;
         _products = prods;
         _comparisons = comp;
+        _quickExpenses = qes;
+        _last7Days = days7;
         _pendingSync = pending;
         _loading = false;
       });
@@ -605,7 +619,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 14),
 
-        // 3 Acciones rápidas estilo iOS (íconos limpios)
+        // 3 Acciones rápidas (íconos limpios)
         Row(
           children: [
             Expanded(
@@ -639,7 +653,107 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
+
+        // GASTOS RÁPIDOS / RECURRENTES (1 TOQUE CON +)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _sectionHeader(S.t('qe.header')),
+            GestureDetector(
+              onTap: () => _showQuickTemplateSheet(),
+              child: Text(S.t('qe.add_btn'), style: TextStyle(color: _Ios.blue, fontSize: 13, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_quickExpenses.isEmpty)
+          _iosCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: InkWell(
+              onTap: () => _showQuickTemplateSheet(),
+              child: Row(
+                children: [
+                  _iconBadge(CupertinoIcons.bolt_fill, _Ios.amber, _Ios.amberSoft, size: 34),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(S.t('qe.empty'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+                  ),
+                  Icon(CupertinoIcons.plus_circle_fill, color: _Ios.blue, size: 22),
+                ],
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 76,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _quickExpenses.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final q = _quickExpenses[i];
+                final qAmt = ((q['amount_cents'] as num?) ?? 0).toInt();
+                final qName = (q['name'] as String?) ?? '';
+                final qCat = (q['category'] as String?) ?? 'Otros';
+                return _iosCard(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _showQuickTemplateSheet(existing: q),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(qName, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: _Ios.ink)),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${Money.formatUsd(qAmt)} · ${S.categoryLabel(qCat)}',
+                              style: TextStyle(fontSize: 11, color: _Ios.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: () async {
+                          final txId = await widget.repo.triggerQuickExpense(q);
+                          await _reload();
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(S.tf('qe.logged_toast', [qName, Money.formatUsd(qAmt)])),
+                              behavior: SnackBarBehavior.floating,
+                              backgroundColor: _Ios.ink,
+                              action: txId != null
+                                  ? SnackBarAction(
+                                      label: S.t('qe.undo'),
+                                      textColor: _Ios.amber,
+                                      onPressed: () async {
+                                        await widget.repo.deleteTransaction(txId);
+                                        await _reload();
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          );
+                        },
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(color: _Ios.blue, borderRadius: BorderRadius.circular(11)),
+                          child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 19),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        const SizedBox(height: 18),
 
         _sectionHeader(S.t('dash.your_accounts')),
         const SizedBox(height: 8),
@@ -1441,36 +1555,134 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
-  // ======================= 3. LIBRO MAYOR =======================
+  // ======================= 3. LIBRO MAYOR (BUSCADOR + FILTROS + PAPELERA) =======================
   Widget _buildLedger() {
+    final accs = ((_balances['accounts'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final q = _ledgerSearch.trim().toLowerCase();
+    final filtered = _txs.where((t) {
+      final type = (t['tx_type'] as String?) ?? 'expense';
+      final isAnt = ((t['is_ant_expense'] as num?) ?? 0).toInt() == 1;
+      final cat = (t['category'] as String?) ?? '';
+      final accId = (t['account_id'] as String?) ?? '';
+      if (_ledgerTypeFilter == 'expense' && type != 'expense') return false;
+      if (_ledgerTypeFilter == 'income' && type != 'income' && type != 'bonus') return false;
+      if (_ledgerTypeFilter == 'ant' && !isAnt) return false;
+      if (_ledgerTypeFilter == 'transfer' && type != 'transfer') return false;
+      if (_ledgerCatFilter.isNotEmpty && cat != _ledgerCatFilter) return false;
+      if (_ledgerAccFilter.isNotEmpty && accId != _ledgerAccFilter) return false;
+      if (q.isNotEmpty) {
+        final desc = ((t['description'] as String?) ?? '').toLowerCase();
+        final note = ((t['audit_note'] as String?) ?? '').toLowerCase();
+        final catLoc = S.categoryLabel(cat).toLowerCase();
+        if (!desc.contains(q) && !note.contains(q) && !cat.toLowerCase().contains(q) && !catLoc.contains(q)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    final filterChips = [
+      ('all', S.t('ledger.filter_all')),
+      ('expense', S.t('ledger.filter_exp')),
+      ('ant', S.t('ledger.filter_ant')),
+      ('income', S.t('ledger.filter_inc')),
+      ('transfer', S.t('ledger.filter_tr')),
+    ];
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
             children: [
-              Expanded(
-                child: CupertinoSlidingSegmentedControl<int>(
-                  groupValue: _ledgerSegment,
-                  backgroundColor: _Ios.segBg, thumbColor: _Ios.isDark ? const Color(0xFF3A3A3C) : Colors.white,
-                  children: {
-                    0: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('ledger.all'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                    1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(S.t('ledger.ant_only'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                  },
-                  onValueChanged: (v) {
-                    if (v == null) return;
-                    setState(() => _ledgerSegment = v);
-                    _reload();
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: S.t('ledger.search_hint'),
+                        prefixIcon: Icon(CupertinoIcons.search, size: 18, color: _Ios.subtle),
+                        fillColor: _Ios.card,
+                      ),
+                      onChanged: (v) => setState(() => _ledgerSearch = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _circleIconBtn(CupertinoIcons.trash, _Ios.amberSoft, _Ios.amber, () {
+                    Navigator.push(
+                      context,
+                      CupertinoPageRoute(
+                        builder: (_) => TrashScreen(repo: widget.repo, onChanged: _reload, onToast: _toast),
+                      ),
+                    );
+                  }),
+                  const SizedBox(width: 8),
+                  _circleIconBtn(CupertinoIcons.plus, _Ios.blue, Colors.white, _showQuickExpenseSheet),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 34,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: filterChips.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 6),
+                  itemBuilder: (_, i) {
+                    final f = filterChips[i];
+                    final sel = _ledgerTypeFilter == f.$1;
+                    return GestureDetector(
+                      onTap: () => setState(() => _ledgerTypeFilter = f.$1),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: sel ? _Ios.blue : _Ios.card,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: sel ? _Ios.blue : _Ios.border, width: 0.7),
+                        ),
+                        child: Text(
+                          f.$2,
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: sel ? Colors.white : _Ios.ink),
+                        ),
+                      ),
+                    );
                   },
                 ),
               ),
-              const SizedBox(width: 10),
-              _circleIconBtn(CupertinoIcons.plus, _Ios.blue, Colors.white, _showQuickExpenseSheet),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      isDense: true,
+                      initialValue: _ledgerCatFilter,
+                      items: [
+                        DropdownMenuItem(value: '', child: Text(S.t('ledger.all_cats'), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5))),
+                        ...BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(S.categoryLabel(c), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)))),
+                      ],
+                      onChanged: (v) => setState(() => _ledgerCatFilter = v ?? ''),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      isDense: true,
+                      initialValue: _ledgerAccFilter,
+                      items: [
+                        DropdownMenuItem(value: '', child: Text(S.t('ledger.all_accs'), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5))),
+                        ...accs.map((a) => DropdownMenuItem(value: a['id'] as String, child: Text(S.accountNameLabel(a['name'] as String?), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)))),
+                      ],
+                      onChanged: (v) => setState(() => _ledgerAccFilter = v ?? ''),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
         Expanded(
-          child: _txs.isEmpty
+          child: filtered.isEmpty
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1482,16 +1694,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                 )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                   children: [
                     _iosCard(
                       padding: EdgeInsets.zero,
                       child: Column(
-                        children: List.generate(_txs.length, (i) {
+                        children: List.generate(filtered.length, (i) {
                           return Column(
                             children: [
-                              _txRow(_txs[i], allowEditDelete: true),
-                              if (i < _txs.length - 1) const Divider(indent: 62, height: 1),
+                              _txRow(filtered[i], allowEditDelete: true),
+                              if (i < filtered.length - 1) const Divider(indent: 62, height: 1),
                             ],
                           );
                         }),
@@ -1618,6 +1830,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               Text(timingAdvice, style: TextStyle(color: _Ios.subtle, fontSize: 11.5)),
             ],
           ),
+        ),
+        const SizedBox(height: 16),
+
+        // GRÁFICA DE DONA POR CATEGORÍA
+        _sectionHeader(S.t('chart.donut_title')),
+        const SizedBox(height: 8),
+        _iosCard(
+          padding: const EdgeInsets.all(16),
+          child: CategoryDonutChart(
+            categories: cats.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // GRÁFICA DE BARRAS (ÚLTIMOS 7 DÍAS)
+        _sectionHeader(S.t('chart.bars_title')),
+        const SizedBox(height: 8),
+        _iosCard(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+          child: WeeklySpendBarsChart(days: _last7Days),
         ),
         const SizedBox(height: 18),
 
@@ -2282,9 +2514,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             IconButton(
               icon: Icon(CupertinoIcons.trash, size: 17, color: _Ios.subtle),
               onPressed: () async {
-                await widget.repo.deleteTransaction(t['id'] as String);
-                _reload();
-                _toast(S.t('sheet.tx_deleted'));
+                final deletedId = t['id'] as String;
+                await widget.repo.deleteTransaction(deletedId);
+                await _reload();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(S.t('sheet.tx_deleted')),
+                    behavior: SnackBarBehavior.floating,
+                    backgroundColor: _Ios.ink,
+                    action: SnackBarAction(
+                      label: S.t('qe.undo'),
+                      textColor: _Ios.amber,
+                      onPressed: () async {
+                        await widget.repo.restoreFromTrash('transactions', deletedId);
+                        await _reload();
+                      },
+                    ),
+                  ),
+                );
               },
             ),
         ],
@@ -2363,10 +2611,146 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
+  IconData _catIcon(String cat) {
+    switch (cat) {
+      case 'Alimentación': return CupertinoIcons.cart_fill;
+      case 'Supermercado': return CupertinoIcons.bag_fill;
+      case 'Transporte': return CupertinoIcons.car_fill;
+      case 'Vivienda': return CupertinoIcons.house_fill;
+      case 'Servicios': return CupertinoIcons.bolt_fill;
+      case 'Salud': return CupertinoIcons.heart_fill;
+      case 'Café y Snacks': return CupertinoIcons.flame_fill;
+      case 'Entretenimiento': return CupertinoIcons.film_fill;
+      case 'Educación': return CupertinoIcons.book_fill;
+      case 'Ropa': return CupertinoIcons.tag_fill;
+      case 'Deudas': return CupertinoIcons.creditcard_fill;
+      case 'Ahorro': return CupertinoIcons.flag_fill;
+      default: return CupertinoIcons.square_grid_2x2_fill;
+    }
+  }
+
+  Future<void> _showQuickTemplateSheet({Map<String, Object?>? existing}) async {
+    final nameCtrl = TextEditingController(text: (existing?['name'] as String?) ?? '');
+    final amtCtrl = TextEditingController(
+      text: existing != null ? Money.formatPlain(((existing['amount_cents'] as num?) ?? 0).toInt()) : '',
+    );
+    final accs = ((_balances['accounts'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    var accId = (existing?['account_id'] as String?) ?? (accs.isNotEmpty ? accs.first['id'] as String : BovedaConst.accCashId);
+    var cat = (existing?['category'] as String?) ?? BovedaConst.categories.first;
+    var freq = (existing?['frequency'] as String?) ?? 'monthly';
+    var isAnt = ((existing?['is_ant_expense'] as num?) ?? 0).toInt() == 1;
+
+    await _showIosSheet(
+      StatefulBuilder(
+        builder: (ctx, setS) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(existing == null ? S.t('qe.sheet_new') : S.t('qe.sheet_edit'),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: _Ios.ink)),
+            Text(S.t('qe.sheet_sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            const SizedBox(height: 14),
+            TextField(controller: nameCtrl, autofocus: existing == null, decoration: InputDecoration(labelText: S.t('qe.name_lbl'))),
+            const SizedBox(height: 10),
+            TextField(
+              controller: amtCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+              decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: accs.map((a) {
+                final sel = accId == a['id'];
+                return ChoiceChip(
+                  label: Text(S.accountNameLabel(a['name'] as String?), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: sel ? Colors.white : _Ios.ink)),
+                  selected: sel,
+                  selectedColor: _Ios.blue,
+                  backgroundColor: _Ios.elevated,
+                  side: BorderSide.none,
+                  onSelected: (_) => setS(() => accId = a['id'] as String),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: BovedaConst.categories.contains(cat) ? cat : BovedaConst.categories.first,
+              items: BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(S.categoryLabel(c)))).toList(),
+              onChanged: (v) => setS(() => cat = v ?? cat),
+              decoration: InputDecoration(labelText: S.t('sheet.category')),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: freq,
+              items: [
+                DropdownMenuItem(value: 'monthly', child: Text(S.t('qe.freq_monthly'))),
+                DropdownMenuItem(value: 'biweekly', child: Text(S.t('qe.freq_biweekly'))),
+                DropdownMenuItem(value: 'weekly', child: Text(S.t('qe.freq_weekly'))),
+                DropdownMenuItem(value: 'frequent', child: Text(S.t('qe.freq_frequent'))),
+              ],
+              onChanged: (v) => setS(() => freq = v ?? 'monthly'),
+              decoration: InputDecoration(labelText: S.t('qe.freq_lbl')),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(S.t('sheet.mark_ant'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                CupertinoSwitch(activeTrackColor: _Ios.amber, value: isAnt, onChanged: (v) => setS(() => isAnt = v)),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                if (existing != null) ...[
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(foregroundColor: _Ios.red),
+                    onPressed: () async {
+                      await widget.repo.deleteQuickExpense(existing['id'] as String);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      await _reload();
+                      _toast(S.t('qe.deleted_toast'));
+                    },
+                    child: Text(S.t('goals.sheet.btn_del')),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () async {
+                      final c = Money.parseUsdToCents(amtCtrl.text);
+                      if (nameCtrl.text.trim().isEmpty || c <= 0) return;
+                      await widget.repo.upsertQuickExpense(
+                        id: existing?['id'] as String?,
+                        name: nameCtrl.text,
+                        amountCents: c,
+                        category: cat,
+                        accountId: accId,
+                        isAntExpense: isAnt,
+                        frequency: freq,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      await _reload();
+                      _toast(S.t('qe.saved_toast'));
+                    },
+                    child: Text(S.t('salary.save')),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showQuickExpenseSheet() async {
     final amt = TextEditingController();
     final desc = TextEditingController();
-    final accs = (_balances['accounts'] as List?) ?? [];
+    final accs = ((_balances['accounts'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     var accId = accs.isNotEmpty ? accs.first['id'] as String : BovedaConst.accCashId;
     var cat = BovedaConst.categories.first;
     var isAnt = false;
@@ -2376,33 +2760,59 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         builder: (ctx, setS) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(S.t('sheet.new_expense'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 14),
+            Text(S.t('sheet.new_expense'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: _Ios.ink)),
+            const SizedBox(height: 12),
             TextField(
               controller: amt,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
               decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
             ),
             const SizedBox(height: 10),
             TextField(controller: desc, decoration: InputDecoration(labelText: S.t('sheet.concept'), hintText: S.t('sheet.concept_hint'))),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: accs.any((a) => a['id'] == accId) ? accId : null,
-              items: accs.map((a) => DropdownMenuItem<String>(
-                value: a['id'] as String,
-                child: Text('${S.accountNameLabel(a['name'] as String?)} (${S.accountTypeLabel(a['account_type'] as String?)})'),
-              )).toList(),
-              onChanged: (v) => setS(() => accId = v ?? accId),
-              decoration: InputDecoration(labelText: S.t('sheet.account')),
+            const SizedBox(height: 12),
+            Text(S.t('sheet.account'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: accs.map((a) {
+                final sel = accId == a['id'];
+                return ChoiceChip(
+                  label: Text(
+                    S.accountNameLabel(a['name'] as String?),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: sel ? Colors.white : _Ios.ink),
+                  ),
+                  selected: sel,
+                  selectedColor: _Ios.blue,
+                  backgroundColor: _Ios.elevated,
+                  side: BorderSide.none,
+                  onSelected: (_) => setS(() => accId = a['id'] as String),
+                );
+              }).toList(),
             ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: cat,
-              items: BovedaConst.categories.map((c) => DropdownMenuItem(value: c, child: Text(S.categoryLabel(c)))).toList(),
-              onChanged: (v) => setS(() => cat = v ?? cat),
-              decoration: InputDecoration(labelText: S.t('sheet.category')),
+            const SizedBox(height: 12),
+            Text(S.t('sheet.category'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: BovedaConst.categories.map((c) {
+                final sel = cat == c;
+                return ChoiceChip(
+                  avatar: Icon(_catIcon(c), size: 14, color: sel ? Colors.white : _Ios.blue),
+                  label: Text(
+                    S.categoryLabel(c),
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: sel ? Colors.white : _Ios.ink),
+                  ),
+                  selected: sel,
+                  selectedColor: _Ios.blue,
+                  backgroundColor: _Ios.elevated,
+                  side: BorderSide.none,
+                  onSelected: (_) => setS(() => cat = c),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 10),
             Row(
@@ -2422,7 +2832,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               child: FilledButton(

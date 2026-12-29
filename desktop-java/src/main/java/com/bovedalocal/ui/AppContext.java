@@ -7,6 +7,7 @@ import com.bovedalocal.service.AnalyticsService;
 import com.bovedalocal.service.CatalogService;
 import com.bovedalocal.service.CurrencyService;
 import com.bovedalocal.service.LedgerService;
+import com.bovedalocal.service.QuickTrashBackupService;
 import com.bovedalocal.service.SyncService;
 import com.bovedalocal.service.VaultService;
 
@@ -32,6 +33,7 @@ public final class AppContext {
     public final CurrencyService currencies;
     public final VaultService vault;
     public final SyncService sync;
+    public final QuickTrashBackupService extras;
     public final LanSyncServer lanServer;
 
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
@@ -50,6 +52,7 @@ public final class AppContext {
         this.currencies = new CurrencyService(db);
         this.vault = new VaultService(db, this.ledger, config.deviceId());
         this.sync = new SyncService(db, config.deviceId(), config.deviceName());
+        this.extras = new QuickTrashBackupService(db, this.ledger, this.sync, config.deviceId());
         this.lanServer = new LanSyncServer(config, this.sync, this.catalog, this::notifyDataChanged);
         // Cargar moneda activa del perfil si ya existe
         this.ledger.getProfile();

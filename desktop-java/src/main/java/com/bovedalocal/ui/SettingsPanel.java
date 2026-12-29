@@ -202,8 +202,60 @@ public final class SettingsPanel extends JPanel {
         secCard.add(secBtns, BorderLayout.SOUTH);
 
         stack.add(secCard);
+        stack.add(Box.createVerticalStrut(16));
+
+        // 4. COPIA DE SEGURIDAD (BACKUP JSON) Y PAPELERA DE ELIMINADOS
+        JPanel bkCard = BankingTheme.card(new BorderLayout(0, 12));
+        bkCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 175));
+        bkCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel bkHead = new JPanel(new GridLayout(2, 1, 0, 3));
+        bkHead.setOpaque(false);
+        bkHead.add(BankingTheme.sectionTitle(I18n.t("backup.title")));
+        bkHead.add(BankingTheme.mutedLabel(I18n.t("backup.sub")));
+        bkCard.add(bkHead, BorderLayout.NORTH);
+
+        JPanel bkBtns = new JPanel(new BankingTheme.WrapLayout(FlowLayout.LEFT, 10, 4));
+        bkBtns.setOpaque(false);
+        JButton btnExportBk = BankingTheme.primaryButton(I18n.t("backup.export"));
+        btnExportBk.addActionListener(e -> exportBackup());
+        JButton btnImportBk = BankingTheme.secondaryButton(I18n.t("backup.import"));
+        btnImportBk.addActionListener(e -> importBackup());
+        JButton btnTrash = BankingTheme.amberButton(I18n.t("trash.btn"));
+        btnTrash.addActionListener(e -> new TrashDialog((Frame) SwingUtilities.getWindowAncestor(this), ctx).setVisible(true));
+        bkBtns.add(btnExportBk);
+        bkBtns.add(btnImportBk);
+        bkBtns.add(btnTrash);
+        bkCard.add(bkBtns, BorderLayout.SOUTH);
+        stack.add(bkCard);
 
         add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
+    }
+
+    private void exportBackup() {
+        JFileChooser fc = new JFileChooser();
+        fc.setSelectedFile(new java.io.File("PersonalBank-backup-" + com.bovedalocal.model.Ids.todayIso() + ".json"));
+        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            try {
+                ctx.extras.exportBackupToFile(fc.getSelectedFile().toPath());
+                JOptionPane.showMessageDialog(this, I18n.t("backup.exported_msg"));
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+
+    private void importBackup() {
+        JFileChooser fc = new JFileChooser();
+        fc.setFileFilter(new FileNameExtensionFilter("PersonalBank Backup (*.json)", "json"));
+        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            try {
+                int count = ctx.extras.importBackupFromFile(fc.getSelectedFile().toPath());
+                ctx.notifyDataChanged();
+                JOptionPane.showMessageDialog(this, I18n.tf("backup.imported_msg", count));
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
+            }
+        }
     }
 
     private void chooseAvatarPhoto() {

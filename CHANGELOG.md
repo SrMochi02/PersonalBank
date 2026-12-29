@@ -2,6 +2,19 @@
 
 Todos los cambios relevantes de **PersonalBank** (proyecto personal sin fines de lucro creado 100% con IA).
 
+## [2.1.0] — Gastos Rápidos (`+`), Gráficos Nativos, Ajustes en Sub-pantallas, Buscador/Filtros, Papelera, Backup y Sesión de 15 Minutos
+
+### Android (Flutter + SQLite) y PC (Java 21 + Swing + SQLite)
+- **Gastos Rápidos (plantillas recurrentes en 1 toque con `+`):** crea tus pagos frecuentes (luz, agua, vivienda, comida, transporte) y regístralos al instante tocando **`+`** en el Resumen (con botón **Deshacer** inmediato en Android y sincronizados por LAN entre PC y móvil).
+- **Gráficos visuales reales (100% nativos y deterministas):** nueva **Gráfica de Dona** de distribución por categoría y **Gráfica de Barras de Gasto Diario (últimos 7 días)** en Análisis, adaptadas a Modo Claro y Modo Oscuro.
+- **Registro rápido de gastos en 3 segundos (Android):** selección visual con chips de cuenta e íconos de categoría sin dropdowns lentos.
+- **Ajustes divididos en sub-pantallas limpias (Android):** menú agrupado minimalista con pantallas independientes para Mi Perfil, Apariencia e Idioma, Seguridad, Recordatorios, Perfiles, Backup/Papelera y Sync LAN.
+- **Sesión abierta de 15 minutos (Android):** al apagarse la pantalla o cambiar de app brevemente, ya no vuelve a pedir clave cada segundo (configurable: Inmediato, 5 min, 15 min o 30 min).
+- **Buscador y filtros en Libro Mayor (Android):** búsqueda instantánea por concepto/categoría/nota + filtros por tipo (Todos, Gastos, Hormiga, Ingresos, Movimientos), categoría y cuenta.
+- **Papelera de eliminados (Undo / Restaurar):** recupera movimientos, productos, metas o plantillas borradas por error tanto en Android como en PC, o vacía la papelera cuando quieras.
+- **Copia de Seguridad y Restauración local (JSON):** exporta, comparte y restaura copias de seguridad completas de tu perfil en PC y Android.
+- **Pruebas automatizadas:** **16 / 16 PC Java OK** + **6 / 6 Android Flutter OK**.
+
 ## [2.0.0] — Modo Oscuro estilo Apple iOS/macOS, Ajustes, Perfil Extendido, Notificaciones y Seguridad Biométrica/PIN
 
 ### Android (Flutter + SQLite)

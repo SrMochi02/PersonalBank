@@ -81,6 +81,22 @@ class SecurityService {
     }
   }
 
+  static Future<int> getSessionTimeoutMinutes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getInt('sec_session_timeout_min') ?? 15;
+    } catch (_) {
+      return 15;
+    }
+  }
+
+  static Future<void> setSessionTimeoutMinutes(int minutes) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('sec_session_timeout_min', minutes);
+    } catch (_) {}
+  }
+
   static Future<void> setCustomPin(String profileId, String pin) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_k(profileId, 'pin_hash'), _hashPin(profileId, pin));

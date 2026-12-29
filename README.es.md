@@ -4,7 +4,7 @@
 
 # PersonalBank — Finanzas Personales Offline-First (PC + Android)
 
-![Release](https://img.shields.io/badge/release-v2.0.0-0071E3?style=flat-square)
+![Release](https://img.shields.io/badge/release-v2.1.0-0071E3?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-248A3D?style=flat-square)
 ![Idiomas](https://img.shields.io/badge/idiomas-Espa%C3%B1ol%20%7C%20English-0071E3?style=flat-square)
 ![100%25%20IA](https://img.shields.io/badge/desarrollado-100%25%20con%20IA-5856D6?style=flat-square)
@@ -71,12 +71,12 @@ PersonalBank/
 
 ---
 
-## Descarga rápida (Release Oficial v2.0.0)
+## Descarga rápida (Release Oficial v2.1.0)
 
 Si solo quieres usar **PersonalBank** sin compilar código, descarga los archivos de la pestaña [**Releases**](https://github.com/SrMochi02/PersonalBank/releases):
 
-- **Windows (PC):** descarga `PersonalBank-v2.0.0-Windows-x64.zip`, descomprímelo y abre `PersonalBank.exe` *(no requiere instalar Java ni abre ventanas de consola)*.
-- **Android:** descarga e instala `PersonalBank-v2.0.0-Android.apk`.
+- **Windows (PC):** descarga `PersonalBank-v2.1.0-Windows-x64.zip`, descomprímelo y abre `PersonalBank.exe` *(no requiere instalar Java ni abre ventanas de consola)*.
+- **Android:** descarga e instala `PersonalBank-v2.1.0-Android.apk`.
 
 ---
 

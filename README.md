@@ -4,7 +4,7 @@
 
 # PersonalBank — Offline-First Personal Finance ERP (PC + Android)
 
-![Release](https://img.shields.io/badge/release-v2.0.0-0071E3?style=flat-square)
+![Release](https://img.shields.io/badge/release-v2.1.0-0071E3?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-248A3D?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-English%20%7C%20Espa%C3%B1ol-0071E3?style=flat-square)
 ![100%25%20AI](https://img.shields.io/badge/built-100%25%20with%20AI-5856D6?style=flat-square)
@@ -71,12 +71,12 @@ PersonalBank/
 
 ---
 
-## Quick Download (Official Release v2.0.0)
+## Quick Download (Official Release v2.1.0)
 
 Want to use **PersonalBank** right away without compiling? Grab the pre-built installers from the [**Releases**](https://github.com/SrMochi02/PersonalBank/releases) tab:
 
-- **Windows (PC):** download `PersonalBank-v2.0.0-Windows-x64.zip`, extract it, and run `PersonalBank.exe` *(no Java installation required and no console window)*.
-- **Android:** download and install `PersonalBank-v2.0.0-Android.apk`.
+- **Windows (PC):** download `PersonalBank-v2.1.0-Windows-x64.zip`, extract it, and run `PersonalBank.exe` *(no Java installation required and no console window)*.
+- **Android:** download and install `PersonalBank-v2.1.0-Android.apk`.
 
 ---
 

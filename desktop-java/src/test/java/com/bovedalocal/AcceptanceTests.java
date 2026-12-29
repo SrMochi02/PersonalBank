@@ -48,6 +48,7 @@ public final class AcceptanceTests {
         run("Edición completa de gastos + Ahorro real + Diagnóstico de recortes", AcceptanceTests::testFullTxEditAndRealSavingsDiagnosis);
         run("Internacionalización ES/EN sin romper categorías ni Sync", AcceptanceTests::testI18nBilingualSwitching);
         run("Perfil extendido (nombre completo, edad, nacimiento) + Modo Oscuro + PIN PC", AcceptanceTests::testExtendedProfileDarkModeAndPin);
+        run("Gastos rápidos (+), Papelera (Restaurar), Backup JSON y Serie 7 días", AcceptanceTests::testQuickExpensesTrashBackupAnd7Days);
         run("Servidor HTTP LAN Java 21 (PIN 6 dígitos + /api/health + /api/sync)", AcceptanceTests::testHttpLanSyncServer);
 
         System.out.println("\n====================================================");
@@ -588,5 +589,39 @@ public final class AcceptanceTests {
         assertTrue(!ctx.verifyDesktopPin("0000"), "PIN incorrecto rechazado");
         ctx.setDesktopPin("");
         assertTrue(!ctx.hasDesktopPin(), "PIN desactivado");
+    }
+
+    private static void testQuickExpensesTrashBackupAnd7Days() throws Exception {
+        Path dir = Files.createTempDirectory("pb_v21_test_");
+        Database db = new Database(dir.resolve("pc.db"));
+        AppContext ctx = new AppContext(dir, new DeviceConfig("pc-v21", "PC", "998877", 0), db);
+        ctx.ledger.saveOnboarding("Alex", "mensual", 15, "2026-01-01", 1000_00, 100_00, 500_00, 500_00, 0, 0);
+
+        // 1. Crear gasto rápido y dispararlo con 1 clic (+)
+        var qe = ctx.extras.saveQuickExpense(null, "Energía Eléctrica", 32_50, "Servicios", ACC_DEBIT_ID, false, "monthly");
+        assertEq(1, ctx.extras.listQuickExpenses().size(), "1 gasto rápido guardado");
+        String txId = ctx.extras.triggerQuickExpense(qe.id());
+        assertEq(1, ctx.ledger.listTransactions(null, null, false, 50).size(), "Gasto real creado en 1 clic");
+
+        // 2. Serie diaria de 7 días refleja el gasto de hoy
+        var days = ctx.extras.getLast7DaysSpend(LocalDate.now());
+        assertEq(7, days.size(), "7 días en la serie");
+        assertEq(32_50L, days.get(6).spentCents(), "Gasto de hoy en barra final");
+
+        // 3. Borrar y restaurar desde Papelera
+        ctx.ledger.deleteTransaction(txId);
+        assertEq(0, ctx.ledger.listTransactions(null, null, false, 50).size(), "Gasto borrado");
+        assertEq(1, ctx.extras.listTrash().size(), "Gasto aparece en papelera");
+        ctx.extras.restoreFromTrash("transactions", txId);
+        assertEq(1, ctx.ledger.listTransactions(null, null, false, 50).size(), "Gasto restaurado desde papelera");
+
+        // 4. Backup JSON -> importar en base nueva limpia
+        Path bk = dir.resolve("backup.json");
+        ctx.extras.exportBackupToFile(bk);
+        Database db2 = new Database(dir.resolve("pc_restored.db"));
+        AppContext ctx2 = new AppContext(dir, new DeviceConfig("pc-v21-b", "PC2", "998877", 0), db2);
+        int imported = ctx2.extras.importBackupFromFile(bk);
+        assertTrue(imported >= 5, "Backup restaurado con registros");
+        assertEq(1, ctx2.extras.listQuickExpenses().size(), "Plantilla de gasto rápido restaurada");
     }
 }

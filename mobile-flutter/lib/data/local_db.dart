@@ -36,7 +36,7 @@ class LocalDatabase {
     final path = p.join(dir, _activeDbFile);
     _instance = await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
       },
@@ -65,6 +65,9 @@ class LocalDatabase {
               await db.execute(sql);
             } catch (_) {}
           }
+        }
+        if (oldVersion < 6) {
+          await _createQuickExpensesTable(db);
         }
       },
       onCreate: (db, version) async {
@@ -190,9 +193,28 @@ class LocalDatabase {
           )
         ''');
         await _createVaultTables(db);
+        await _createQuickExpensesTable(db);
       },
     );
     return _instance!;
+  }
+
+  static Future<void> _createQuickExpensesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quick_expenses (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        category TEXT NOT NULL DEFAULT 'Otros',
+        account_id TEXT NOT NULL,
+        is_ant_expense INTEGER NOT NULL DEFAULT 0,
+        frequency TEXT NOT NULL DEFAULT 'monthly',
+        created_at TEXT NOT NULL,
+        updated_hlc TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        deleted_at TEXT
+      )
+    ''');
   }
 
   static Future<void> _createVaultTables(Database db) async {

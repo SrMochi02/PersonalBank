@@ -23,7 +23,8 @@ public final class Database {
             "products",
             "savings_pots",
             "savings_goals",
-            "savings_movements"
+            "savings_movements",
+            "quick_expenses"
     );
 
     private static final String[] SCHEMA_STATEMENTS = {
@@ -212,6 +213,21 @@ public final class Database {
                 device_id TEXT NOT NULL,
                 deleted_at TEXT,
                 FOREIGN KEY (pot_id) REFERENCES savings_pots(id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS quick_expenses (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+                category TEXT NOT NULL DEFAULT 'Otros',
+                account_id TEXT NOT NULL,
+                is_ant_expense INTEGER NOT NULL DEFAULT 0 CHECK (is_ant_expense IN (0, 1)),
+                frequency TEXT NOT NULL DEFAULT 'monthly',
+                created_at TEXT NOT NULL,
+                updated_hlc TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                deleted_at TEXT
             )
             """,
             """

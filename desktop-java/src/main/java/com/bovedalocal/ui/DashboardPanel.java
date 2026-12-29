@@ -71,6 +71,7 @@ public final class DashboardPanel extends JPanel {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable recentTable = new JTable(recentModel);
+    private final JPanel quickTemplatesWrap = new JPanel(new BankingTheme.WrapLayout(FlowLayout.LEFT, 10, 8));
 
     private record AccountChoice(String id, String label) {
         @Override public String toString() { return label; }
@@ -189,14 +190,38 @@ public final class DashboardPanel extends JPanel {
         stack.add(midRow);
         stack.add(Box.createVerticalStrut(16));
 
+        // 4.5 GASTOS RÁPIDOS / RECURRENTES (1 CLIC EN +)
+        JPanel qeCard = BankingTheme.card(new BorderLayout(0, 10));
+        JPanel qeHead = new JPanel(new BorderLayout(10, 0));
+        qeHead.setOpaque(false);
+        JPanel qeTitles = new JPanel(new GridLayout(2, 1, 0, 2));
+        qeTitles.setOpaque(false);
+        qeTitles.add(BankingTheme.sectionTitle(I18n.t("qe.title")));
+        qeTitles.add(BankingTheme.mutedLabel(I18n.t("qe.sub")));
+        qeHead.add(qeTitles, BorderLayout.CENTER);
+        JButton btnNewQe = BankingTheme.primaryButton(I18n.t("qe.new_btn"));
+        btnNewQe.addActionListener(e -> openNewQuickTemplateDialog());
+        qeHead.add(btnNewQe, BorderLayout.EAST);
+        qeCard.add(qeHead, BorderLayout.NORTH);
+        quickTemplatesWrap.setOpaque(false);
+        qeCard.add(quickTemplatesWrap, BorderLayout.CENTER);
+        stack.add(qeCard);
+        stack.add(Box.createVerticalStrut(16));
+
         // 5. ÚLTIMOS MOVIMIENTOS
         JPanel recentCard = BankingTheme.card(new BorderLayout(0, 10));
         JPanel rHead = new JPanel(new BorderLayout());
         rHead.setOpaque(false);
         rHead.add(BankingTheme.sectionTitle(I18n.t("dash.recent_title")), BorderLayout.WEST);
+        JPanel rBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rBtns.setOpaque(false);
+        JButton btnTrash = BankingTheme.amberButton(I18n.t("trash.btn"));
+        btnTrash.addActionListener(e -> new TrashDialog((Frame) SwingUtilities.getWindowAncestor(this), ctx).setVisible(true));
         JButton btnEditRecent = BankingTheme.secondaryButton(I18n.t("dash.recent_edit"));
         btnEditRecent.addActionListener(e -> editSelectedRecent());
-        rHead.add(btnEditRecent, BorderLayout.EAST);
+        rBtns.add(btnTrash);
+        rBtns.add(btnEditRecent);
+        rHead.add(rBtns, BorderLayout.EAST);
         recentCard.add(rHead, BorderLayout.NORTH);
 
         BankingTheme.styleTable(recentTable);
@@ -348,6 +373,111 @@ public final class DashboardPanel extends JPanel {
                     sign + Money.formatUsd(t.totalCents())
             });
         }
+        refreshQuickTemplates();
+    }
+
+    private void refreshQuickTemplates() {
+        quickTemplatesWrap.removeAll();
+        var list = ctx.extras.listQuickExpenses();
+        if (list.isEmpty()) {
+            quickTemplatesWrap.add(BankingTheme.mutedLabel(I18n.t("qe.empty")));
+        } else {
+            for (var q : list) {
+                JPanel pill = BankingTheme.softCard(new BorderLayout(10, 0));
+                pill.setBorder(new EmptyBorder(8, 12, 8, 10));
+                JPanel info = new JPanel(new GridLayout(2, 1, 0, 1));
+                info.setOpaque(false);
+                JLabel nm = new JLabel(q.name() + " · " + Money.formatUsd(q.amountCents()));
+                nm.setFont(BankingTheme.FONT_BOLD);
+                nm.setForeground(BankingTheme.TEXT);
+                JLabel sub = BankingTheme.mutedLabel(I18n.categoryLabel(q.category()));
+                info.add(nm);
+                info.add(sub);
+                pill.add(info, BorderLayout.CENTER);
+
+                JPanel acts = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+                acts.setOpaque(false);
+                BankingTheme.AppleButton btnPlus = BankingTheme.primaryButton("+");
+                btnPlus.setBorder(new EmptyBorder(5, 11, 5, 11));
+                btnPlus.addActionListener(e -> {
+                    ctx.extras.triggerQuickExpense(q.id());
+                    ctx.notifyDataChanged();
+                    JOptionPane.showMessageDialog(this, I18n.tf("qe.recorded", q.name(), Money.formatUsd(q.amountCents())));
+                });
+                BankingTheme.AppleButton btnDel = BankingTheme.dangerButton("×");
+                btnDel.setBorder(new EmptyBorder(5, 9, 5, 9));
+                btnDel.addActionListener(e -> {
+                    ctx.extras.deleteQuickExpense(q.id());
+                    ctx.notifyDataChanged();
+                });
+                acts.add(btnPlus);
+                acts.add(btnDel);
+                pill.add(acts, BorderLayout.EAST);
+                quickTemplatesWrap.add(pill);
+            }
+        }
+        quickTemplatesWrap.revalidate();
+        quickTemplatesWrap.repaint();
+    }
+
+    private void openNewQuickTemplateDialog() {
+        Frame owner = (Frame) SwingUtilities.getWindowAncestor(this);
+        JDialog dlg = new JDialog(owner, I18n.t("qe.dlg_title"), true);
+        var icons = BankingTheme.loadAppIcons();
+        if (!icons.isEmpty()) dlg.setIconImages(icons);
+
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setBackground(BankingTheme.BG);
+        root.setBorder(new EmptyBorder(20, 24, 18, 24));
+        root.add(BankingTheme.sectionTitle(I18n.t("qe.dlg_title")), BorderLayout.NORTH);
+
+        JPanel form = BankingTheme.card(new GridBagLayout());
+        JTextField tfNm = BankingTheme.textField(18);
+        JTextField tfAmt = BankingTheme.textField(10);
+        JComboBox<String> cbC = BankingTheme.comboBox(I18n.localizedCategories(DEFAULT_CATEGORIES));
+        JComboBox<AccountChoice> cbA = new JComboBox<>();
+        BankingTheme.styleCombo(cbA);
+        for (AccountBalance a : ctx.ledger.getBalancesSummary().accounts()) {
+            cbA.addItem(new AccountChoice(a.id(), I18n.accountNameLabel(a.name())));
+        }
+        JCheckBox chkA = new JCheckBox(I18n.t("dash.quick_ant"));
+        chkA.setBackground(BankingTheme.CARD);
+        chkA.setForeground(BankingTheme.AMBER);
+
+        BankingTheme.addFormRow(form, 0, I18n.t("qe.name"), tfNm);
+        BankingTheme.addFormRow(form, 1, I18n.tf("edit.amount", Money.getActiveCurrencyCode()), tfAmt);
+        BankingTheme.addFormRow(form, 2, I18n.t("dash.quick_cat"), cbC);
+        BankingTheme.addFormRow(form, 3, I18n.t("dash.quick_acc"), cbA);
+        BankingTheme.addFormRow(form, 4, I18n.t("edit.tag"), chkA);
+        root.add(form, BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
+        JButton btnC = BankingTheme.secondaryButton(I18n.t("app.cancel"));
+        btnC.addActionListener(e -> dlg.dispose());
+        JButton btnS = BankingTheme.primaryButton(I18n.t("app.save"));
+        btnS.addActionListener(e -> {
+            try {
+                AccountChoice ac = (AccountChoice) cbA.getSelectedItem();
+                if (ac == null) return;
+                ctx.extras.saveQuickExpense(
+                        null, tfNm.getText(), Money.parseUsdToCents(tfAmt.getText()),
+                        I18n.categoryToCanonical(String.valueOf(cbC.getSelectedItem())),
+                        ac.id(), chkA.isSelected(), "monthly"
+                );
+                ctx.notifyDataChanged();
+                dlg.dispose();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dlg, ex.getMessage(), I18n.t("app.error"), JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        foot.add(btnC);
+        foot.add(btnS);
+        root.add(foot, BorderLayout.SOUTH);
+
+        dlg.setContentPane(root);
+        BankingTheme.sizeDialogComfortably(dlg, owner, 520, 380);
+        dlg.setVisible(true);
     }
 
     private JPanel miniMetric(JLabel kickerLabel, JLabel val, JLabel sub) {
