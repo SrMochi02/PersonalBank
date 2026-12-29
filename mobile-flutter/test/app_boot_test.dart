@@ -120,8 +120,8 @@ class _FakeRepo extends BovedaRepository {
         'total_saved_cents': 10000,
         'saved_this_month_cents': 5000,
         'total_target_cents': 70000,
-        'pots': [
-          {
+        'pots': <Map<String, dynamic>>[
+          <String, dynamic>{
             'id': 'pot1',
             'name': 'Cuenta de ahorros',
             'location_note': 'Banco aparte',
@@ -131,7 +131,7 @@ class _FakeRepo extends BovedaRepository {
             'deposited_this_month_cents': 0,
             'allocated_to_goals_cents': 7500,
             'unassigned_cents': 2500,
-            'goals': [
+            'goals': <Map<String, dynamic>>[
               {
                 'id': 'g1',
                 'pot_id': 'pot1',
@@ -225,5 +225,40 @@ void main() {
     expect(find.text('Goals'), findsWidgets);
     expect(S.categoryLabel('Café y Snacks'), 'Coffee & Snacks');
     await S.setLang('es');
+  });
+
+  testWidgets('Vault deposit and assign-free sheets open cleanly with typed pots', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_lang': 'es'});
+    await S.setLang('es');
+    final repo = _FakeRepo(hasProfile: true);
+    await repo.init();
+    await tester.pumpWidget(BovedaLocalApp(repo: repo));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Metas').last);
+    await tester.pumpAndSettle();
+
+    // Tocar "Meter Ahorro" -> debe abrir sin TypeError de covarianza orElse
+    await tester.tap(find.text('Meter Ahorro'));
+    await tester.pumpAndSettle();
+    expect(find.text('Meter Ahorro a Metas'), findsOneWidget);
+    expect(find.text('Guardar Ahorro'), findsOneWidget);
+    expect(find.textContaining('Error visual'), findsNothing);
+
+    // Cerrar hoja y probar "+ Ahorrar" en una meta específica
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ Ahorrar').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Meter Ahorro a Metas'), findsOneWidget);
+    expect(find.textContaining('Error visual'), findsNothing);
+
+    // Cerrar hoja y probar "Asignar libre"
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asignar libre').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Asignar a esta Meta'), findsOneWidget);
+    expect(find.textContaining('Error visual'), findsNothing);
   });
 }

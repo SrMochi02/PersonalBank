@@ -647,18 +647,20 @@ class _HomeShellState extends State<HomeShell> {
                 children: [
                   Expanded(
                     child: FilledButton.icon(
+                      style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13)),
                       onPressed: () => _showPotSheet(),
-                      icon: const Icon(CupertinoIcons.add, size: 18),
-                      label: Text(S.t('goals.new_acc')),
+                      icon: const Icon(CupertinoIcons.add, size: 17),
+                      label: Text(S.t('goals.new_acc'), maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                   if (pots.isNotEmpty) ...[
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13)),
                         onPressed: () => _showVaultMoveSheet('deposit'),
-                        icon: const Icon(CupertinoIcons.arrow_down_to_line, size: 17),
-                        label: Text(S.t('goals.add_savings')),
+                        icon: const Icon(CupertinoIcons.arrow_down_to_line, size: 16),
+                        label: Text(S.t('goals.add_savings'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ],
@@ -812,6 +814,23 @@ class _HomeShellState extends State<HomeShell> {
                                                 ),
                                               ),
                                               const SizedBox(width: 6),
+                                              if (unassigned > 0) ...[
+                                                GestureDetector(
+                                                  onTap: () => _showAssignFreeSheet(Map<String, dynamic>.from(p as Map), g, unassigned),
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                    decoration: BoxDecoration(
+                                                      color: _Ios.indigoSoft,
+                                                      borderRadius: BorderRadius.circular(9),
+                                                    ),
+                                                    child: Text(
+                                                      S.t('goals.btn_assign_free'),
+                                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ios.indigo),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 5),
+                                              ],
                                               GestureDetector(
                                                 onTap: () => _showVaultMoveSheet(
                                                   'deposit',
@@ -1110,14 +1129,67 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Future<void> _showAssignFreeSheet(Map<String, dynamic> pot, Map<String, dynamic> goal, int freeCents) async {
+    final amt = TextEditingController(text: Money.formatPlain(freeCents));
+    await _showIosSheet(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(S.tf('goals.assign_free_title', [goal['name']]), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          Text(S.tf('goals.assign_free_sub', [Money.formatUsd(freeCents)]), style: const TextStyle(color: _Ios.muted, fontSize: 12.5)),
+          const SizedBox(height: 14),
+          TextField(
+            controller: amt,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+            decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () async {
+                final addCents = Money.parseUsdToCents(amt.text);
+                if (addCents <= 0) return;
+                if (addCents > freeCents) {
+                  _toast(S.tf('goals.assign_free_over', [Money.formatUsd(freeCents)]), error: true);
+                  return;
+                }
+                final curAlloc = ((goal['allocated_cents'] as num?) ?? 0).toInt();
+                await widget.repo.upsertSavingsGoal(
+                  id: goal['id'] as String,
+                  potId: pot['id'] as String,
+                  name: goal['name'] as String,
+                  targetCents: ((goal['target_cents'] as num?) ?? 0).toInt(),
+                  allocatedCents: curAlloc + addCents,
+                  note: (goal['note'] as String?) ?? '',
+                );
+                if (mounted) Navigator.pop(context);
+                _reload();
+                _toast(S.tf('goals.assign_free_ok', [goal['name']]));
+              },
+              child: Text(S.t('goals.assign_free_btn')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showVaultMoveSheet(String moveType, {String? preselectPotId, String? preselectGoalId}) async {
-    final pots = (_vault['pots'] as List?) ?? [];
+    final pots = ((_vault['pots'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
     if (pots.isEmpty) return;
     final accs = ((_balances['accounts'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
         .where((a) => a['account_type'] == 'cash' || a['account_type'] == 'debit')
         .toList();
     final isDep = moveType == 'deposit';
-    var potId = preselectPotId ?? (pots.first['id'] as String);
+    var potId = (preselectPotId != null && pots.any((p) => p['id'] == preselectPotId))
+        ? preselectPotId
+        : (pots.first['id'] as String);
     var goalId = preselectGoalId ?? '';
     var srcId = ''; // '' = Otra cuenta / Externo
     final amt = TextEditingController();
@@ -1126,8 +1198,16 @@ class _HomeShellState extends State<HomeShell> {
     await _showIosSheet(
       StatefulBuilder(
         builder: (ctx, setS) {
-          final activePot = pots.firstWhere((p) => p['id'] == potId, orElse: () => pots.first);
-          final potGoals = (activePot['goals'] as List?) ?? [];
+          Map<String, dynamic> activePot = pots.first;
+          for (final p in pots) {
+            if (p['id'] == potId) {
+              activePot = p;
+              break;
+            }
+          }
+          final potGoals = ((activePot['goals'] as List?) ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
           if (goalId.isNotEmpty && !potGoals.any((g) => g['id'] == goalId)) {
             goalId = '';
           }
@@ -1138,8 +1218,16 @@ class _HomeShellState extends State<HomeShell> {
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
+                key: ValueKey('pot_$potId'),
+                isExpanded: true,
                 initialValue: pots.any((p) => p['id'] == potId) ? potId : null,
-                items: pots.map((p) => DropdownMenuItem<String>(value: p['id'] as String, child: Text('${p['name']} (${Money.formatUsd(((p['current_balance_cents'] as num?) ?? 0).toInt())})'))).toList(),
+                items: pots.map((p) => DropdownMenuItem<String>(
+                  value: p['id'] as String,
+                  child: Text(
+                    '${p['name']} (${Money.formatUsd(((p['current_balance_cents'] as num?) ?? 0).toInt())})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                )).toList(),
                 onChanged: (v) => setS(() {
                   potId = v ?? potId;
                   goalId = '';
@@ -1149,12 +1237,20 @@ class _HomeShellState extends State<HomeShell> {
               if (potGoals.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
+                  key: ValueKey('goal_${potId}_$goalId'),
+                  isExpanded: true,
                   initialValue: goalId,
                   items: [
-                    DropdownMenuItem<String>(value: '', child: Text(S.t('goals.sheet.no_goal'))),
+                    DropdownMenuItem<String>(
+                      value: '',
+                      child: Text(S.t('goals.sheet.no_goal'), overflow: TextOverflow.ellipsis),
+                    ),
                     ...potGoals.map((g) => DropdownMenuItem<String>(
                           value: g['id'] as String,
-                          child: Text('${g['name']} (${Money.formatUsd(((g['allocated_cents'] as num?) ?? 0).toInt())} / ${Money.formatUsd(((g['target_cents'] as num?) ?? 0).toInt())})'),
+                          child: Text(
+                            '${g['name']} (${Money.formatUsd(((g['allocated_cents'] as num?) ?? 0).toInt())} / ${Money.formatUsd(((g['target_cents'] as num?) ?? 0).toInt())})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         )),
                   ],
                   onChanged: (v) => setS(() => goalId = v ?? ''),
@@ -1171,12 +1267,20 @@ class _HomeShellState extends State<HomeShell> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
+                key: ValueKey('src_$srcId'),
+                isExpanded: true,
                 initialValue: srcId,
                 items: [
-                  DropdownMenuItem<String>(value: '', child: Text(S.t('goals.sheet.ext_src'))),
+                  DropdownMenuItem<String>(
+                    value: '',
+                    child: Text(S.t('goals.sheet.ext_src'), overflow: TextOverflow.ellipsis),
+                  ),
                   ...accs.map((a) => DropdownMenuItem<String>(
                         value: a['id'] as String,
-                        child: Text(S.tf(isDep ? 'goals.sheet.from_acc' : 'goals.sheet.to_acc', [S.accountNameLabel(a['name'] as String?)])),
+                        child: Text(
+                          S.tf(isDep ? 'goals.sheet.from_acc' : 'goals.sheet.to_acc', [S.accountNameLabel(a['name'] as String?)]),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       )),
                 ],
                 onChanged: (v) => setS(() => srcId = v ?? ''),

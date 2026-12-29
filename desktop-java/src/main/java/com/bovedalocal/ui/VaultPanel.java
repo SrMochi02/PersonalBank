@@ -377,6 +377,7 @@ public final class VaultPanel extends JPanel {
         JPanel form = BankingTheme.card(new GridBagLayout());
         JComboBox<PotOpt> cbPot = new JComboBox<>();
         BankingTheme.styleCombo(cbPot);
+        cbPot.setPreferredSize(new Dimension(320, 36));
         SavingsPot activePot = getSelectedPot();
         for (SavingsPot p : currentPots) {
             PotOpt o = new PotOpt(p, p.name() + " (" + Money.formatUsd(p.currentBalanceCents()) + ")");
@@ -386,6 +387,7 @@ public final class VaultPanel extends JPanel {
 
         JComboBox<GoalOpt> cbGoal = new JComboBox<>();
         BankingTheme.styleCombo(cbGoal);
+        cbGoal.setPreferredSize(new Dimension(320, 36));
         String preselectGoalId = selectedGoalId;
 
         Runnable reloadGoalsCombo = () -> {
@@ -405,6 +407,7 @@ public final class VaultPanel extends JPanel {
 
         JComboBox<SrcOpt> cbSource = new JComboBox<>();
         BankingTheme.styleCombo(cbSource);
+        cbSource.setPreferredSize(new Dimension(320, 36));
         cbSource.addItem(new SrcOpt("", I18n.t("goals.dlg.move_ext")));
         for (AccountBalance a : ctx.ledger.getBalancesSummary().accounts()) {
             if ("cash".equals(a.accountType()) || "debit".equals(a.accountType())) {
@@ -640,8 +643,9 @@ public final class VaultPanel extends JPanel {
                 if (e.getClickCount() == 2) openGoalDialog(getSelectedPot(), g);
             }
         };
-        card.addMouseListener(clicker);
-        lblName.addMouseListener(clicker);
+        for (Component comp : new Component[]{card, rowTop, nameBox, lblName, modeTag, pctPill, bar, rowBot, lblProgress, lblRemain}) {
+            comp.addMouseListener(clicker);
+        }
         return card;
     }
 
