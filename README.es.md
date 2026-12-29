@@ -4,7 +4,7 @@
 
 # PersonalBank — Finanzas Personales Offline-First (PC + Android)
 
-![Release](https://img.shields.io/badge/release-v2.2.0-0071E3?style=flat-square)
+![Release](https://img.shields.io/badge/release-v2.2.1-0071E3?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-248A3D?style=flat-square)
 ![Idiomas](https://img.shields.io/badge/idiomas-Espa%C3%B1ol%20%7C%20English-0071E3?style=flat-square)
 ![100%25%20IA](https://img.shields.io/badge/desarrollado-100%25%20con%20IA-5856D6?style=flat-square)

@@ -68,7 +68,13 @@ public final class PaycheckDialog extends JDialog {
         chkStartNew.setOpaque(false);
         chkStartNew.setForeground(BankingTheme.TEXT);
         chkStartNew.setFont(BankingTheme.FONT_BOLD);
-        chkStartNew.setSelected(!hasRecentBonusWithoutPaycheck);
+        chkStartNew.setSelected(!hasRecentBonusWithoutPaycheck && cy.totalExpensesCents() == 0);
+
+        JCheckBox chkAlreadyInBal = new JCheckBox(I18n.t("pay.already_in_bal"));
+        chkAlreadyInBal.setOpaque(false);
+        chkAlreadyInBal.setForeground(BankingTheme.ACCENT);
+        chkAlreadyInBal.setFont(BankingTheme.FONT_BOLD);
+        chkAlreadyInBal.setSelected(false);
 
         int r = 0;
         BankingTheme.addFormRow(form, r++, I18n.tf("pay.amount", Money.getActiveCurrencyCode()), tfAmount);
@@ -84,6 +90,27 @@ public final class PaycheckDialog extends JDialog {
         g.fill = GridBagConstraints.HORIZONTAL;
         g.insets = new Insets(10, 0, 2, 0);
         form.add(chkStartNew, g);
+
+        GridBagConstraints gBal = new GridBagConstraints();
+        gBal.gridx = 0;
+        gBal.gridy = r++;
+        gBal.gridwidth = 2;
+        gBal.weightx = 1.0;
+        gBal.fill = GridBagConstraints.HORIZONTAL;
+        gBal.insets = new Insets(6, 0, 2, 0);
+        form.add(chkAlreadyInBal, gBal);
+
+        GridBagConstraints gBalHint = new GridBagConstraints();
+        gBalHint.gridx = 0;
+        gBalHint.gridy = r++;
+        gBalHint.gridwidth = 2;
+        gBalHint.weightx = 1.0;
+        gBalHint.fill = GridBagConstraints.HORIZONTAL;
+        gBalHint.insets = new Insets(0, 4, 4, 0);
+        JLabel balHint = new JLabel("<html><body style='width:410px'>" + I18n.t("pay.already_in_bal_hint") + "</body></html>");
+        balHint.setFont(BankingTheme.FONT_KICKER);
+        balHint.setForeground(BankingTheme.MUTED);
+        form.add(balHint, gBalHint);
 
         if (hasRecentBonusWithoutPaycheck) {
             GridBagConstraints g2 = new GridBagConstraints();
@@ -115,7 +142,8 @@ public final class PaycheckDialog extends JDialog {
                         opt != null ? opt.id() : null,
                         tfDate.getText().trim(),
                         tfDesc.getText().trim(),
-                        chkStartNew.isSelected()
+                        chkStartNew.isSelected(),
+                        chkAlreadyInBal.isSelected()
                 );
                 ctx.notifyDataChanged();
                 dispose();
@@ -128,6 +156,6 @@ public final class PaycheckDialog extends JDialog {
         root.add(footer, BorderLayout.SOUTH);
 
         setContentPane(root);
-        BankingTheme.sizeDialogComfortably(this, owner, 540, hasRecentBonusWithoutPaycheck ? 470 : 430);
+        BankingTheme.sizeDialogComfortably(this, owner, 560, hasRecentBonusWithoutPaycheck ? 530 : 495);
     }
 }

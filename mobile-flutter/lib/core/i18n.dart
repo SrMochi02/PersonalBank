@@ -584,6 +584,9 @@ class S {
     'pay.early_bonus_sub': 'Ya tienes un bono reciente en este ciclo · déjalo apagado para sumarlos juntos',
     'pay.save_btn': 'Registrar Pago Real',
     'pay.saved_toast': 'Pago real registrado',
+    'pay.already_in_bal': 'Ya estaba en mi saldo actual',
+    'pay.already_in_bal_sub': 'Actívalo si actualizaste de versión o ya anotaste este dinero (no suma doble)',
+    'dash.pending_pay_caption': 'Falta registrar tu pago · Tu saldo líquido real es {0}',
     'bonus.next_cycle': 'Es para mi próximo ciclo',
     'bonus.next_cycle_sub': 'Actívalo si este bono te cayó 1 o 2 días antes de tu pago',
   };
@@ -1048,6 +1051,9 @@ class S {
     'pay.early_bonus_sub': 'You already logged a recent bonus in this cycle · keep off to combine both',
     'pay.save_btn': 'Save Real Paycheck',
     'pay.saved_toast': 'Real paycheck logged',
+    'pay.already_in_bal': 'Already in my current balance',
+    'pay.already_in_bal_sub': 'Turn on if you upgraded or already entered this money (avoids double-counting)',
+    'dash.pending_pay_caption': 'Paycheck pending · Your real liquid balance is {0}',
     'bonus.next_cycle': 'Count for my next pay cycle',
     'bonus.next_cycle_sub': 'Turn on if this bonus arrived 1–2 days before payday',
   };

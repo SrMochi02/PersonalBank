@@ -325,9 +325,16 @@ public final class DashboardPanel extends JPanel {
                     : I18n.t("dash.no_paycheck_sub"));
         }
 
-        lblHeroAvail.setText(Money.formatUsd(cy.availableInCycleCents()));
-        lblHeroAvail.setForeground(cy.availableInCycleCents() >= 0 ? BankingTheme.TEXT : BankingTheme.RED);
-        lblHeroSafe.setText(I18n.tf("dash.safe_daily", Money.formatUsd(cy.dailySafeSpendCents())));
+        boolean pendingPaycheckWithFunds = !cy.hasPaycheckInCycle() && cy.availableInCycleCents() < 0 && bal.liquidAvailableCents() >= 0;
+        if (pendingPaycheckWithFunds) {
+            lblHeroAvail.setText(Money.formatUsd(bal.liquidAvailableCents()));
+            lblHeroAvail.setForeground(BankingTheme.TEXT);
+            lblHeroSafe.setText(I18n.t("dash.pending_pay_safe"));
+        } else {
+            lblHeroAvail.setText(Money.formatUsd(cy.availableInCycleCents()));
+            lblHeroAvail.setForeground(cy.availableInCycleCents() >= 0 ? BankingTheme.TEXT : BankingTheme.RED);
+            lblHeroSafe.setText(I18n.tf("dash.safe_daily", Money.formatUsd(cy.dailySafeSpendCents())));
+        }
 
         lblCycleIncome.setText(Money.formatUsd(cy.totalIncomeCents()));
         lblCycleIncomeSub.setText(I18n.tf("dash.salary_bonuses", Money.formatUsd(cy.otherIncomeCents()), Money.formatUsd(cy.bonusesCents())));
@@ -343,9 +350,14 @@ public final class DashboardPanel extends JPanel {
             lblCycleProjSub.setText(I18n.t("dash.no_goal_deposits"));
         }
 
-        int pct = cy.totalIncomeCents() > 0 ? (int) Math.min(100, Math.round((cy.totalExpensesCents() * 100.0) / cy.totalIncomeCents())) : 0;
-        cycleProgress.setProgress(pct, pct > 95 ? BankingTheme.RED : pct > 75 ? BankingTheme.AMBER : BankingTheme.ACCENT);
-        lblProgressCaption.setText(I18n.tf("dash.consumed_caption", pct, I18n.t("dash.phrase." + keySuffix)));
+        if (pendingPaycheckWithFunds) {
+            cycleProgress.setProgress(0, BankingTheme.ACCENT);
+            lblProgressCaption.setText(I18n.tf("dash.pending_pay_caption", Money.formatUsd(bal.liquidAvailableCents())));
+        } else {
+            int pct = cy.totalIncomeCents() > 0 ? (int) Math.min(100, Math.round((cy.totalExpensesCents() * 100.0) / cy.totalIncomeCents())) : 0;
+            cycleProgress.setProgress(pct, pct > 95 ? BankingTheme.RED : pct > 75 ? BankingTheme.AMBER : BankingTheme.ACCENT);
+            lblProgressCaption.setText(I18n.tf("dash.consumed_caption", pct, I18n.t("dash.phrase." + keySuffix)));
+        }
 
         lblCash.setText(Money.formatUsd(bal.cashCents()));
         lblDebit.setText(Money.formatUsd(bal.debitCents()));

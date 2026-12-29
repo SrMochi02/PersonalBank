@@ -382,11 +382,15 @@ void main() {
 
     expect(find.byKey(const Key('no_paycheck_banner')), findsOneWidget);
     expect(find.text('¿Ya recibiste tu pago de este ciclo?'), findsOneWidget);
+    // Con saldo líquido positivo ($515.00), NO debe mostrar disponible negativo falso (-$5.00)
+    expect(find.text('-\$5.00'), findsNothing);
+    expect(find.text('\$515.00'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('log_paycheck_banner_btn')));
     await tester.pumpAndSettle();
     expect(find.text('Recibí mi Pago'), findsOneWidget);
     expect(find.text('Iniciar nuevo ciclo desde esta fecha'), findsOneWidget);
+    expect(find.text('Ya estaba en mi saldo actual'), findsOneWidget);
     expect(find.text('Registrar Pago Real'), findsOneWidget);
   });
 }

@@ -692,5 +692,22 @@ public final class AcceptanceTests {
         CycleSummary cy2 = a2.getCycleSummary(LocalDate.of(2026, 12, 20));
         assertTrue(cy2.hasPaycheckInCycle(), "Ciclo arranca marcado como pagado");
         assertEq(Money.usdToCents(400), cy2.totalIncomeCents(), "Ingreso del ciclo = $400 exactos");
+
+        // 6. Caso migración v2.1 -> v2.2: usuario ya tenía $300 en saldo inicial y gastó $100 -> registra pago con alreadyInBalance=true
+        Database db3 = new Database(tempDb("paycheck_already_in_bal.db"));
+        LedgerService l3 = new LedgerService(db3, "pc-pay3");
+        AnalyticsService a3 = new AnalyticsService(db3, l3, "pc-pay3");
+        l3.saveOnboarding("Elena", "USD", "catorcenal", 15, "2026-12-24",
+                Money.usdToCents(300), 0, Money.usdToCents(300), 0, 0, 0, false);
+        l3.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(100),
+                "Supermercado", "", "Compra", "2026-12-25T10:00:00", false, "", null);
+        assertEq(Money.usdToCents(200), l3.getBalancesSummary().debitCents(), "Débito real = $200 antes de ajustar");
+
+        l3.recordPaycheck(Money.usdToCents(300), ACC_DEBIT_ID, "2026-12-24", "Pago inicial ciclo", false, true);
+        assertEq(Money.usdToCents(200), l3.getBalancesSummary().debitCents(), "Débito sigue EXACTO en $200 (cero duplicación)");
+        CycleSummary cy3 = a3.getCycleSummary(LocalDate.of(2026, 12, 26));
+        assertTrue(cy3.hasPaycheckInCycle(), "Ciclo ahora tiene pago real");
+        assertEq(Money.usdToCents(300), cy3.totalIncomeCents(), "Ingresos del ciclo = $300");
+        assertEq(Money.usdToCents(200), cy3.availableInCycleCents(), "Disponible del ciclo cuadra al centavo con Débito ($200)");
     }
 }

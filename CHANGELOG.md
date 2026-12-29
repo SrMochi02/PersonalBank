@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de **PersonalBank** (proyecto personal sin fines de lucro creado 100% con IA).
 
+## [2.2.1] — Ajuste Sin Duplicar Saldo al Actualizar y Eliminación de Falsa Alarma Roja
+
+- **Nueva opción en `+ Recibí mi Pago` (PC y Android):** **`Este dinero ya estaba incluido en mi saldo actual (no sumar doble)`** — perfecta si actualizas desde v2.1.0 o ya habías anotado tu dinero en tu cuenta: registra el pago real en el ciclo sin alterar el saldo real de Débito o Efectivo.
+- **Sin falsa alarma roja antes de registrar el pago:** si aún no registras el pago del ciclo pero tienes saldo líquido real positivo, el Resumen muestra tu saldo líquido real con un aviso neutro en lugar de un saldo negativo rojo o barra al 100%.
+
 ## [2.2.0] — Ingresos Reales (`+ Recibí mi Pago`), Ciclos Flexibles, Bono Adelantado y Nuevo Onboarding Limpio
 
 ### PC Desktop (Java 21 + Swing + SQLite) y Android (Flutter + SQLite)

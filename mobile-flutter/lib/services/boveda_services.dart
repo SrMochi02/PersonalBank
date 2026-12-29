@@ -558,6 +558,7 @@ class BovedaRepository {
     String? occurredDate,
     String description = '',
     bool startNewCycle = true,
+    bool alreadyInBalance = false,
   }) async {
     if (amountCents <= 0) return;
     final target = accountId ?? BovedaConst.accDebitId;
@@ -569,6 +570,18 @@ class BovedaRepository {
     if (startNewCycle) {
       await advanceCycleAnchor(payDate);
     }
+    if (alreadyInBalance) {
+      final db = await LocalDatabase.instance;
+      final rows = await db.query('accounts', where: 'id = ? AND deleted_at IS NULL', whereArgs: [target]);
+      if (rows.isNotEmpty) {
+        final copy = Map<String, Object?>.from(rows.first);
+        final curOpen = ((copy['opening_balance_cents'] as num?) ?? 0).toInt();
+        copy['opening_balance_cents'] = curOpen - amountCents;
+        copy['updated_hlc'] = Ids.nextHlc(deviceId);
+        copy['device_id'] = deviceId;
+        await _putAndTrack(db, 'accounts', copy);
+      }
+    }
     await recordTransaction(
       txType: 'income',
       accountId: target,
@@ -579,9 +592,11 @@ class BovedaRepository {
           ? (S.isEn ? 'Paycheck received' : 'Pago de salario recibido')
           : description.trim(),
       occurredAt: occTs,
-      auditNote: startNewCycle
-          ? (S.isEn ? 'Real paycheck · started new cycle on $payDate' : 'Pago real · inició nuevo ciclo el $payDate')
-          : (S.isEn ? 'Real paycheck added to active cycle' : 'Pago real sumado al ciclo activo'),
+      auditNote: alreadyInBalance
+          ? (S.isEn ? 'Real paycheck already included in balance (no double-count)' : 'Pago real ya incluido en saldo actual (sin duplicar)')
+          : (startNewCycle
+              ? (S.isEn ? 'Real paycheck · started new cycle on $payDate' : 'Pago real · inició nuevo ciclo el $payDate')
+              : (S.isEn ? 'Real paycheck added to active cycle' : 'Pago real sumado al ciclo activo')),
     );
   }
 

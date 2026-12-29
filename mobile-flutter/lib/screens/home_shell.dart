@@ -558,8 +558,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final hasPaycheck = (_analytics['has_paycheck_in_cycle'] as bool?) ?? (income > 0);
     final spent = (_analytics['cycle_expenses_cents'] as int?) ?? 0;
     final avail = (_analytics['cycle_available_cents'] as int?) ?? 0;
+    final liquidAvail = ((_balances['liquid_available_cents'] as num?) ?? 0).toInt();
+    final pendingPayWithFunds = !hasPaycheck && avail < 0 && liquidAvail >= 0;
+    final displayAvail = pendingPayWithFunds ? liquidAvail : avail;
     final ant = (_analytics['cycle_ant_cents'] as int?) ?? 0;
-    final pct = income > 0 ? (spent / income).clamp(0.0, 1.0) : 0.0;
+    final pct = pendingPayWithFunds ? 0.0 : (income > 0 ? (spent / income).clamp(0.0, 1.0) : 0.0);
     final recent = _txs.take(5).toList();
 
     return ListView(
@@ -639,15 +642,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 8),
               Text(
-                Money.formatUsd(avail),
+                Money.formatUsd(displayAvail),
                 style: TextStyle(
                   fontSize: 36,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -1.2,
-                  color: avail >= 0 ? _Ios.ink : _Ios.red,
+                  color: displayAvail >= 0 ? _Ios.ink : _Ios.red,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              if (pendingPayWithFunds) ...[
+                const SizedBox(height: 3),
+                Text(
+                  S.tf('dash.pending_pay_caption', [Money.formatUsd(liquidAvail)]),
+                  style: TextStyle(fontSize: 11.5, color: _Ios.muted, fontWeight: FontWeight.w500),
+                ),
+              ],
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
@@ -3215,7 +3225,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ? (accs.firstWhere((a) => a['account_type'] == 'debit')['id'] as String)
         : (accs.isNotEmpty ? accs.first['id'] as String : BovedaConst.accDebitId);
     var dateStr = Ids.todayIso();
-    var startNewCycle = !hasEarlyBonus;
+    final cySpent = (_analytics['cycle_expenses_cents'] as int?) ?? 0;
+    var startNewCycle = !hasEarlyBonus && cySpent == 0;
+    var alreadyInBalance = false;
 
     await _showIosSheet(
       StatefulBuilder(
@@ -3309,6 +3321,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(S.t('pay.already_in_bal'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      const SizedBox(height: 2),
+                      Text(S.t('pay.already_in_bal_sub'), style: TextStyle(fontSize: 11.5, color: _Ios.muted)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CupertinoSwitch(
+                  activeTrackColor: _Ios.blue,
+                  value: alreadyInBalance,
+                  onChanged: (v) => setS(() => alreadyInBalance = v),
+                ),
+              ],
+            ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
@@ -3323,6 +3356,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     occurredDate: dateStr,
                     description: desc.text.trim(),
                     startNewCycle: startNewCycle,
+                    alreadyInBalance: alreadyInBalance,
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();

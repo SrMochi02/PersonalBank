@@ -818,16 +818,29 @@ public final class LedgerService {
         }
     }
 
-    /**
-     * Registra un pago real recibido (catorcena, quincena, salario o abono) acreditando la cuenta real elegida.
-     * Si startNewCycle es true, alinea el inicio del ciclo activo exactamente a la fecha real de pago.
-     */
     public TransactionRecord recordPaycheck(
             long amountCents,
             String accountId,
             String occurredDateIso,
             String description,
             boolean startNewCycle
+    ) {
+        return recordPaycheck(amountCents, accountId, occurredDateIso, description, startNewCycle, false);
+    }
+
+    /**
+     * Registra un pago real recibido (catorcena, quincena, salario o abono) acreditando la cuenta real elegida.
+     * Si startNewCycle es true, alinea el inicio del ciclo activo exactamente a la fecha real de pago.
+     * Si alreadyInBalance es true, descuenta amountCents del opening_balance_cents de la cuenta para que el
+     * saldo actual de la cuenta NO se duplique (ideal al actualizar de v2.1.0 o si el pago ya estaba en el saldo inicial).
+     */
+    public TransactionRecord recordPaycheck(
+            long amountCents,
+            String accountId,
+            String occurredDateIso,
+            String description,
+            boolean startNewCycle,
+            boolean alreadyInBalance
     ) {
         if (amountCents <= 0) throw new IllegalArgumentException("El monto del pago debe ser mayor que $0.00");
         String target = accountId;
@@ -848,11 +861,26 @@ public final class LedgerService {
         if (startNewCycle) {
             advanceCycleAnchor(payDate.toString());
         }
+        if (alreadyInBalance) {
+            try (Connection conn = db.open();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "UPDATE accounts SET opening_balance_cents = opening_balance_cents - ?, updated_hlc = ?, device_id = ? WHERE id = ? AND deleted_at IS NULL")) {
+                ps.setLong(1, amountCents);
+                ps.setString(2, Ids.nextHlc(deviceId));
+                ps.setString(3, deviceId);
+                ps.setString(4, target);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new RuntimeException("Error ajustando saldo de apertura para evitar duplicado", e);
+            }
+        }
+        String audit = alreadyInBalance
+                ? "Pago real ya incluido en saldo actual (sin duplicar saldo)"
+                : (startNewCycle ? "Pago real · inició nuevo ciclo el " + payDate : "Pago real sumado al ciclo activo");
         return recordTransaction(
                 "income", target, null, amountCents,
                 "Ingresos", "Pago / Salario", cleanDesc, occTs, false,
-                startNewCycle ? "Pago real · inició nuevo ciclo el " + payDate : "Pago real sumado al ciclo activo",
-                null
+                audit, null
         );
     }
 
