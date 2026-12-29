@@ -49,6 +49,7 @@ public final class AcceptanceTests {
         run("Internacionalización ES/EN sin romper categorías ni Sync", AcceptanceTests::testI18nBilingualSwitching);
         run("Perfil extendido (nombre completo, edad, nacimiento) + Modo Oscuro + PIN PC", AcceptanceTests::testExtendedProfileDarkModeAndPin);
         run("Gastos rápidos (+), Papelera (Restaurar), Backup JSON y Serie 7 días", AcceptanceTests::testQuickExpensesTrashBackupAnd7Days);
+        run("Pagos reales (Opción A), bono adelantado 1 día antes y ciclo irregular", AcceptanceTests::testRealPaycheckCycleAndEarlyBonus);
         run("Servidor HTTP LAN Java 21 (PIN 6 dígitos + /api/health + /api/sync)", AcceptanceTests::testHttpLanSyncServer);
 
         System.out.println("\n====================================================");
@@ -117,9 +118,9 @@ public final class AcceptanceTests {
         Database db = new Database(tempDb("c2.db"));
         LedgerService ledger = new LedgerService(db, "pc-test");
         AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-test");
-        ledger.saveOnboarding("Carlos", "quincenal", 15, "2026-12-01",
+        ledger.saveOnboarding("Carlos", "USD", "quincenal", 15, "2026-12-16",
                 Money.usdToCents(800), Money.usdToCents(100), Money.usdToCents(500),
-                Money.usdToCents(1000), 0, Money.usdToCents(200));
+                Money.usdToCents(1000), 0, Money.usdToCents(200), true);
 
         LocalDate ref = LocalDate.of(2026, 12, 23);
         assertEq(Money.usdToCents(800), analytics.getCycleSummary(ref).projectedNetSavingsCents(), "Ahorro inicial");
@@ -130,7 +131,7 @@ public final class AcceptanceTests {
         assertEq("Aprobado en planilla", bonus.auditNote(), "Auditoría preservada");
 
         CycleSummary cy = analytics.getCycleSummary(ref);
-        assertEq(Money.usdToCents(800), cy.baseSalaryCents(), "Salario base inalterado");
+        assertEq(Money.usdToCents(800), cy.otherIncomeCents(), "Pago real del ciclo inalterado");
         assertEq(Money.usdToCents(250), cy.bonusesCents(), "Bono sumado al ciclo");
         assertEq(Money.usdToCents(1050), cy.projectedNetSavingsCents(), "Ahorro proyectado incluye bono");
         assertEq(1, ledger.listSalaryHistory().size(), "Historial de salario intacto");
@@ -207,6 +208,9 @@ public final class AcceptanceTests {
         ledger.saveOnboarding("Ana", "quincenal", 15, "2026-12-01",
                 Money.usdToCents(1000), Money.usdToCents(300), Money.usdToCents(1000),
                 Money.usdToCents(1000), 0, 0);
+        // Registra sus 2 pagos reales del mes ($1,000 c/u = $2,000 reales en diciembre)
+        ledger.recordPaycheck(Money.usdToCents(1000), ACC_DEBIT_ID, "2026-12-01", "1ra quincena", false);
+        ledger.recordPaycheck(Money.usdToCents(1000), ACC_DEBIT_ID, "2026-12-15", "2da quincena", false);
 
         analytics.setCategoryBudget("Supermercado", Money.usdToCents(200), "monthly");
         analytics.setCategoryBudget("Café y Snacks", Money.usdToCents(30), "monthly");
@@ -279,14 +283,16 @@ public final class AcceptanceTests {
         LedgerService ledger = new LedgerService(db, "pc-test");
         AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-test");
 
-        // 1. Usuario ingresa salario inicial de $500 y luego lo corrige a $520
-        ledger.saveOnboarding("Usuario", "catorcenal", 15, "2026-12-18",
-                Money.usdToCents(500.00), 0, Money.usdToCents(500.00), Money.usdToCents(500), 0, 0);
+        // 1. Usuario ingresa saldo inicial con pago ya recibido de $500 y luego lo corrige a $520
+        ledger.saveOnboarding("Usuario", "USD", "catorcenal", 15, "2026-12-18",
+                Money.usdToCents(500.00), 0, Money.usdToCents(500.00), Money.usdToCents(500), 0, 0, true);
 
-        // 2. Corrige el salario de la catorcena de $500 -> $520 y ajusta saldo inicial de Débito a $520
+        // 2. Corrige el pago inicial de la catorcena de $500 -> $520 (en el libro mayor y en salario de referencia)
         String salId = ledger.listSalaryHistory().get(0).id();
         ledger.correctSalaryRecord(salId, Money.usdToCents(520.00), "Corrección de salario catorcenal");
-        ledger.updateAccount(ACC_DEBIT_ID, null, Money.usdToCents(520.00), null);
+        TransactionRecord initPay = ledger.listTransactions(null, "income", false, 5).get(0);
+        ledger.updateTransaction(initPay.id(), ACC_DEBIT_ID, null, Money.usdToCents(520.00),
+                "Ingresos", "Pago / Salario", "Pago inicial corregido", "2026-12-18T09:00:00", false, "Corregido a $520");
 
         // 3. Retira $20.00 de Débito a Efectivo (NO cuenta como gasto)
         ledger.recordTransaction("transfer", ACC_DEBIT_ID, ACC_CASH_ID, Money.usdToCents(20.00),
@@ -344,31 +350,42 @@ public final class AcceptanceTests {
         ledger.saveOnboarding("Usuario", "USD", "quincenal", 15, "2026-12-01",
                 Money.usdToCents(400.00), 0, Money.usdToCents(400.00), Money.usdToCents(500), 0, 0);
 
-        // Configurar salario base mensual $1,000 con 1ra quincena $400 -> 2da quincena = $600
+        // Configurar salario de referencia mensual $1,000 con 1ra quincena $400 -> 2da quincena = $600
         ledger.updateProfileSettings("Usuario", "USD", "quincenal", 15, "2026-12-01",
                 Money.usdToCents(1000.00), Money.usdToCents(400.00));
+
+        // Antes de registrar pagos reales, expectedSalary refleja la referencia y totalIncome es $0 (Opción A)
+        CycleSummary q1Before = analytics.getCycleSummary(LocalDate.of(2026, 12, 10));
+        assertEq(Money.usdToCents(400.00), q1Before.expectedSalaryCents(), "Referencia 1ra quincena = $400");
+        assertEq(0L, q1Before.totalIncomeCents(), "Sin pago registrado, ingreso del ciclo = $0");
+        assertTrue(!q1Before.hasPaycheckInCycle(), "Marca que aún falta registrar pago");
+
+        // Registrar pagos reales de ambas quincenas
+        ledger.recordPaycheck(Money.usdToCents(400.00), ACC_DEBIT_ID, "2026-12-01", "Pago 1ra quincena", false);
+        ledger.recordPaycheck(Money.usdToCents(600.00), ACC_DEBIT_ID, "2026-12-16", "Pago 2da quincena", false);
 
         CycleSummary q1 = analytics.getCycleSummary(LocalDate.of(2026, 12, 10));
         CycleSummary q2 = analytics.getCycleSummary(LocalDate.of(2026, 12, 23));
         PeriodReport monthly = analytics.getMonthlyReport(LocalDate.of(2026, 12, 23));
 
-        assertEq(Money.usdToCents(400.00), q1.baseSalaryCents(), "1ra quincena debe ser exactamente $400");
-        assertEq(Money.usdToCents(600.00), q2.baseSalaryCents(), "2da quincena debe ser exactamente $600");
-        assertEq(Money.usdToCents(1000.00), monthly.totalIncomeCents(), "Ingreso mensual total = $1,000");
+        assertEq(Money.usdToCents(400.00), q1.totalIncomeCents(), "1ra quincena real = $400");
+        assertEq(Money.usdToCents(600.00), q2.totalIncomeCents(), "2da quincena real = $600");
+        assertEq(Money.usdToCents(1000.00), monthly.totalIncomeCents(), "Ingreso mensual real total = $1,000");
 
-        // Cambiar a ciclo mensual directo -> ciclo activo muestra $1,000 completos
+        // Cambiar a ciclo mensual directo -> referencia muestra $1,000 completos
         ledger.updateProfileSettings("Usuario", "USD", "mensual", 1, "2026-12-01",
                 Money.usdToCents(1000.00), 0);
         CycleSummary cyMonth = analytics.getCycleSummary(LocalDate.of(2026, 12, 23));
-        assertEq(Money.usdToCents(1000.00), cyMonth.baseSalaryCents(), "En ciclo mensual el ciclo activo muestra $1,000");
+        assertEq(Money.usdToCents(1000.00), cyMonth.expectedSalaryCents(), "Referencia mensual = $1,000");
 
-        // Cambiar a ciclo catorcenal con salario mensual $1,000 y pago por catorcena $400 -> día 1 no infla proyección negativa
+        // Cambiar a ciclo catorcenal con pago real de $400 el día 1 -> día 1 no infla proyección negativa
         ledger.updateProfileSettings("Usuario", "USD", "catorcenal", 15, "2026-12-24",
                 Money.usdToCents(1000.00), Money.usdToCents(400.00));
+        ledger.recordPaycheck(Money.usdToCents(400.00), ACC_DEBIT_ID, "2026-12-24", "Pago catorcenal", true);
         ledger.recordTransaction("expense", ACC_DEBIT_ID, null, Money.usdToCents(100.00),
                 "Servicios", "", "Pago recibos día 1", "2026-12-24T09:00:00Z", false, "", null);
         CycleSummary cyCatDay1 = analytics.getCycleSummary(LocalDate.of(2026, 12, 24));
-        assertEq(Money.usdToCents(400.00), cyCatDay1.baseSalaryCents(), "En catorcenal usa el pago catorcenal ($400), no el mensual ($1,000)");
+        assertEq(Money.usdToCents(400.00), cyCatDay1.totalIncomeCents(), "En catorcenal usa el pago real recibido ($400)");
         assertEq(Money.usdToCents(300.00), cyCatDay1.availableInCycleCents(), "Disponible de la catorcena = $300");
         assertEq(Money.usdToCents(300.00), cyCatDay1.projectedNetSavingsCents(), "Día 1 usa saldo restante estable ($300) sin distorsión lineal");
     }
@@ -623,5 +640,57 @@ public final class AcceptanceTests {
         int imported = ctx2.extras.importBackupFromFile(bk);
         assertTrue(imported >= 5, "Backup restaurado con registros");
         assertEq(1, ctx2.extras.listQuickExpenses().size(), "Plantilla de gasto rápido restaurada");
+    }
+
+    private static void testRealPaycheckCycleAndEarlyBonus() throws Exception {
+        Database db = new Database(tempDb("paycheck_option_a.db"));
+        LedgerService ledger = new LedgerService(db, "pc-pay");
+        AnalyticsService analytics = new AnalyticsService(db, ledger, "pc-pay");
+
+        // 1. Onboarding SIN pago ya incluido (Opción A pura): saldo real en Débito $50, ciclo inicia en $0
+        ledger.saveOnboarding("Alex", "USD", "catorcenal", 15, "2026-12-01",
+                Money.usdToCents(450), Money.usdToCents(20), Money.usdToCents(50),
+                0, 0, 0, false);
+        CycleSummary before = analytics.getCycleSummary(LocalDate.of(2026, 12, 12));
+        assertEq(0L, before.totalIncomeCents(), "Sin pago registrado, ingreso del ciclo = $0.00");
+        assertTrue(!before.hasPaycheckInCycle(), "Debe indicar que aún falta recibir pago");
+        assertEq(Money.usdToCents(450), before.expectedSalaryCents(), "Referencia esperada preservada ($450)");
+        assertEq(Money.usdToCents(50), ledger.getBalancesSummary().debitCents(), "Débito real intacto ($50)");
+
+        // 2. Un día antes del pago (13 dic) cae un bono de $30 marcado como "para mi próximo ciclo"
+        ledger.recordBonus(Money.usdToCents(30), "Bono productividad", ACC_DEBIT_ID,
+                "2026-12-13T15:00:00", "", true);
+        CycleSummary afterEarlyBonus = analytics.getCycleSummary(LocalDate.of(2026, 12, 13));
+        assertEq(LocalDate.of(2026, 12, 13), afterEarlyBonus.cycle().startDate(), "Bono adelantado abrió nuevo ciclo el 13 dic");
+        assertEq(Money.usdToCents(30), afterEarlyBonus.bonusesCents(), "Bono dentro del nuevo ciclo");
+        assertTrue(!afterEarlyBonus.hasPaycheckInCycle(), "Aún falta el pago principal");
+
+        // 3. Al día siguiente (14 dic) cae el pago real catorcenal de $420 sumado al ciclo recién abierto
+        ledger.recordPaycheck(Money.usdToCents(420), ACC_DEBIT_ID, "2026-12-14", "Pago catorcenal", false);
+        CycleSummary combined = analytics.getCycleSummary(LocalDate.of(2026, 12, 14));
+        assertTrue(combined.hasPaycheckInCycle(), "Pago real registrado");
+        assertEq(Money.usdToCents(420), combined.otherIncomeCents(), "Pago real exacto = $420");
+        assertEq(Money.usdToCents(30), combined.bonusesCents(), "Bono de ayer permanece en el mismo ciclo");
+        assertEq(Money.usdToCents(450), combined.totalIncomeCents(), "Total del ciclo = $420 + $30 = $450");
+        assertEq(Money.usdToCents(500), ledger.getBalancesSummary().debitCents(), "Débito real = $50 + $30 + $420 = $500");
+
+        // 4. Siguiente pago cae en una fecha irregular (29 dic) por $480 -> inicia ciclo nuevo exactamente el 29 dic
+        ledger.recordPaycheck(Money.usdToCents(480), ACC_DEBIT_ID, "2026-12-29", "Pago fin de año", true);
+        CycleSummary nextCycle = analytics.getCycleSummary(LocalDate.of(2026, 12, 29));
+        assertEq(LocalDate.of(2026, 12, 29), nextCycle.cycle().startDate(), "Nuevo ciclo alineado al 29 dic");
+        assertEq(Money.usdToCents(480), nextCycle.totalIncomeCents(), "Solo cuenta el nuevo pago de $480");
+        assertEq(Money.usdToCents(980), ledger.getBalancesSummary().debitCents(), "Débito acumulado = $980");
+
+        // 5. Onboarding con salaryAlreadyReceived = true NO duplica saldo de la cuenta
+        Database db2 = new Database(tempDb("paycheck_onb_paid.db"));
+        LedgerService l2 = new LedgerService(db2, "pc-pay2");
+        AnalyticsService a2 = new AnalyticsService(db2, l2, "pc-pay2");
+        l2.saveOnboarding("Sofía", "USD", "quincenal", 15, "2026-12-16",
+                Money.usdToCents(400), Money.usdToCents(50), Money.usdToCents(400),
+                0, 0, 0, true);
+        assertEq(Money.usdToCents(400), l2.getBalancesSummary().debitCents(), "Débito NO se duplica (queda exacto en $400)");
+        CycleSummary cy2 = a2.getCycleSummary(LocalDate.of(2026, 12, 20));
+        assertTrue(cy2.hasPaycheckInCycle(), "Ciclo arranca marcado como pagado");
+        assertEq(Money.usdToCents(400), cy2.totalIncomeCents(), "Ingreso del ciclo = $400 exactos");
     }
 }

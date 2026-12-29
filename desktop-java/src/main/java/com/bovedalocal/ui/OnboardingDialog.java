@@ -76,18 +76,17 @@ public final class OnboardingDialog extends JDialog {
         JTextField tfAnchor = BankingTheme.textField(14);
         tfAnchor.setText(Ids.todayIso());
         JTextField tfSalary = BankingTheme.textField(14);
-        tfSalary.setText("600.00");
-
         JTextField tfCash = BankingTheme.textField(14);
-        tfCash.setText("0.00");
         JTextField tfDebit = BankingTheme.textField(14);
-        tfDebit.setText("0.00");
         JTextField tfCreditLimit = BankingTheme.textField(14);
-        tfCreditLimit.setText("500.00");
         JTextField tfCreditDebt = BankingTheme.textField(14);
-        tfCreditDebt.setText("0.00");
         JTextField tfSavings = BankingTheme.textField(14);
-        tfSavings.setText("0.00");
+
+        JCheckBox chkAlreadyPaid = new JCheckBox(I18n.t("onb.already_paid"));
+        chkAlreadyPaid.setOpaque(false);
+        chkAlreadyPaid.setForeground(BankingTheme.TEXT);
+        chkAlreadyPaid.setFont(BankingTheme.FONT_BOLD);
+        chkAlreadyPaid.setSelected(false);
 
         int r = 0;
         BankingTheme.addFormRow(formCard, r++, I18n.t("onb.lang"), cbLang);
@@ -101,7 +100,22 @@ public final class OnboardingDialog extends JDialog {
         BankingTheme.addFormRow(formCard, r++, I18n.t("onb.debit"), tfDebit);
         BankingTheme.addFormRow(formCard, r++, I18n.t("onb.credit_lim"), tfCreditLimit);
         BankingTheme.addFormRow(formCard, r++, I18n.t("onb.credit_debt"), tfCreditDebt);
-        BankingTheme.addFormRow(formCard, r, I18n.t("onb.savings"), tfSavings);
+        BankingTheme.addFormRow(formCard, r++, I18n.t("onb.savings"), tfSavings);
+
+        GridBagConstraints g1 = new GridBagConstraints();
+        g1.gridx = 0; g1.gridy = r++; g1.gridwidth = 2; g1.weightx = 1.0;
+        g1.fill = GridBagConstraints.HORIZONTAL;
+        g1.insets = new Insets(10, 0, 2, 0);
+        formCard.add(chkAlreadyPaid, g1);
+
+        GridBagConstraints g2 = new GridBagConstraints();
+        g2.gridx = 0; g2.gridy = r; g2.gridwidth = 2; g2.weightx = 1.0;
+        g2.fill = GridBagConstraints.HORIZONTAL;
+        g2.insets = new Insets(0, 4, 4, 0);
+        JLabel hintPaid = new JLabel("<html><body style='width:460px'>" + I18n.t("onb.already_paid_hint") + "</body></html>");
+        hintPaid.setFont(BankingTheme.FONT_KICKER);
+        hintPaid.setForeground(BankingTheme.MUTED);
+        formCard.add(hintPaid, g2);
 
         JScrollPane scroll = new JScrollPane(formCard);
         scroll.setBorder(null);
@@ -128,7 +142,8 @@ public final class OnboardingDialog extends JDialog {
                         Money.parseUsdToCents(tfDebit.getText()),
                         Money.parseUsdToCents(tfCreditLimit.getText()),
                         Money.parseUsdToCents(tfCreditDebt.getText()),
-                        Money.parseUsdToCents(tfSavings.getText())
+                        Money.parseUsdToCents(tfSavings.getText()),
+                        chkAlreadyPaid.isSelected()
                 );
                 saved = true;
                 ctx.notifyDataChanged();

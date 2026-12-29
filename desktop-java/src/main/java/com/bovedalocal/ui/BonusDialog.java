@@ -46,12 +46,21 @@ public final class BonusDialog extends JDialog {
         JTextField tfDate = BankingTheme.textField(14);
         tfDate.setText(Ids.todayIso());
         JTextField tfAudit = BankingTheme.textField(18);
+        JCheckBox chkNextCycle = new JCheckBox(I18n.t("bonus.next_cycle"));
+        chkNextCycle.setOpaque(false);
+        chkNextCycle.setForeground(BankingTheme.TEXT);
+        chkNextCycle.setFont(BankingTheme.FONT_BOLD);
 
         BankingTheme.addFormRow(form, 0, I18n.tf("edit.amount", Money.getActiveCurrencyCode()), tfAmount);
         BankingTheme.addFormRow(form, 1, I18n.t("dash.col.concept"), tfDesc);
         BankingTheme.addFormRow(form, 2, I18n.t("bonus.dest"), cbAcc);
         BankingTheme.addFormRow(form, 3, I18n.t("dash.col.date"), tfDate);
         BankingTheme.addFormRow(form, 4, I18n.t("bonus.audit"), tfAudit);
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridx = 0; g.gridy = 5; g.gridwidth = 2; g.weightx = 1.0;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.insets = new Insets(10, 0, 2, 0);
+        form.add(chkNextCycle, g);
         root.add(form, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
@@ -67,8 +76,9 @@ public final class BonusDialog extends JDialog {
                         cents,
                         tfDesc.getText().trim(),
                         opt != null ? opt.id() : null,
-                        tfDate.getText().trim() + "T12:00:00Z",
-                        tfAudit.getText().trim()
+                        tfDate.getText().trim() + "T12:00:00",
+                        tfAudit.getText().trim(),
+                        chkNextCycle.isSelected()
                 );
                 ctx.notifyDataChanged();
                 dispose();
@@ -81,6 +91,6 @@ public final class BonusDialog extends JDialog {
         root.add(footer, BorderLayout.SOUTH);
 
         setContentPane(root);
-        BankingTheme.sizeDialogComfortably(this, owner, 520, 420);
+        BankingTheme.sizeDialogComfortably(this, owner, 540, 460);
     }
 }

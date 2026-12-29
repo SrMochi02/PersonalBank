@@ -39,6 +39,8 @@ public final class DashboardPanel extends JPanel {
 
     private final BankingTheme.SleekProgressBar cycleProgress = new BankingTheme.SleekProgressBar();
     private final JLabel lblProgressCaption = BankingTheme.mutedLabel("");
+    private final JPanel noPaycheckBanner = BankingTheme.softCard(new BorderLayout(12, 0));
+    private final JLabel lblNoPaycheckSub = BankingTheme.mutedLabel("");
 
     private final JLabel lblCash = BankingTheme.kpiValue("$0.00", BankingTheme.TEXT);
     private final JLabel lblDebit = BankingTheme.kpiValue("$0.00", BankingTheme.TEXT);
@@ -77,12 +79,32 @@ public final class DashboardPanel extends JPanel {
         @Override public String toString() { return label; }
     }
 
-    public DashboardPanel(AppContext ctx, Runnable onOpenBonus) {
+    public DashboardPanel(AppContext ctx, Runnable onOpenBonus, Runnable onOpenPaycheck) {
         this.ctx = ctx;
         setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
 
         JPanel stack = BankingTheme.responsiveScrollStack(20, 26, 28, 26);
+
+        // 0. BANNER OPCIÓN A: RECORDATORIO DE PAGO REAL CUANDO EL CICLO AÚN NO TIENE PAGO REGISTRADO
+        noPaycheckBanner.setBorder(BorderFactory.createCompoundBorder(
+                new MatteBorder(0, 4, 0, 0, BankingTheme.EMERALD),
+                new EmptyBorder(12, 16, 12, 16)
+        ));
+        JPanel npLeft = new JPanel(new GridLayout(2, 1, 0, 2));
+        npLeft.setOpaque(false);
+        JLabel npTitle = new JLabel(I18n.t("dash.no_paycheck_title"));
+        npTitle.setFont(BankingTheme.FONT_BOLD);
+        npTitle.setForeground(BankingTheme.TEXT);
+        npLeft.add(npTitle);
+        npLeft.add(lblNoPaycheckSub);
+        noPaycheckBanner.add(npLeft, BorderLayout.CENTER);
+        JButton btnNoPaycheck = BankingTheme.emeraldButton(I18n.t("dash.no_paycheck_btn"));
+        btnNoPaycheck.addActionListener(e -> onOpenPaycheck.run());
+        noPaycheckBanner.add(btnNoPaycheck, BorderLayout.EAST);
+        noPaycheckBanner.setVisible(false);
+        stack.add(noPaycheckBanner);
+        stack.add(Box.createVerticalStrut(12));
 
         // 1. HERO CARD
         JPanel hero = BankingTheme.card(new BorderLayout(0, 16));
@@ -296,12 +318,19 @@ public final class DashboardPanel extends JPanel {
         lblCycleDaysPill.setText(I18n.tf("dash.days_pill", cy.elapsedDays(), cy.cycle().totalDays(), cy.remainingDays()));
         lblAntPill.setText(I18n.tf("dash.ant_pill", Money.formatUsd(cy.antExpensesCents()), cy.antSharePct()));
 
+        noPaycheckBanner.setVisible(!cy.hasPaycheckInCycle());
+        if (!cy.hasPaycheckInCycle()) {
+            lblNoPaycheckSub.setText(cy.expectedSalaryCents() > 0
+                    ? I18n.tf("dash.no_paycheck_sub_ref", Money.formatUsd(cy.expectedSalaryCents()))
+                    : I18n.t("dash.no_paycheck_sub"));
+        }
+
         lblHeroAvail.setText(Money.formatUsd(cy.availableInCycleCents()));
         lblHeroAvail.setForeground(cy.availableInCycleCents() >= 0 ? BankingTheme.TEXT : BankingTheme.RED);
         lblHeroSafe.setText(I18n.tf("dash.safe_daily", Money.formatUsd(cy.dailySafeSpendCents())));
 
         lblCycleIncome.setText(Money.formatUsd(cy.totalIncomeCents()));
-        lblCycleIncomeSub.setText(I18n.tf("dash.salary_bonuses", Money.formatUsd(cy.baseSalaryCents()), Money.formatUsd(cy.bonusesCents())));
+        lblCycleIncomeSub.setText(I18n.tf("dash.salary_bonuses", Money.formatUsd(cy.otherIncomeCents()), Money.formatUsd(cy.bonusesCents())));
         lblCycleSpent.setText(Money.formatUsd(cy.totalExpensesCents()));
         lblCycleSpentSub.setText(I18n.tf("dash.liquid_credit", Money.formatUsd(cy.liquidExpensesCents()), Money.formatUsd(cy.creditExpensesCents())));
 

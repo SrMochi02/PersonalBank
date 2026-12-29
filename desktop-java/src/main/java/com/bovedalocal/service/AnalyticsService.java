@@ -117,10 +117,10 @@ public final class AnalyticsService {
         Profile prof = ledger.getProfile();
         SalaryRecord sal = ledger.getActiveSalary(cycle.endDate());
         long histSal = sal != null ? sal.amountCents() : 0L;
-        long baseSalary = resolveCycleBaseSalary(prof, cycle, histSal);
+        long expectedSalary = resolveCycleBaseSalary(prof, cycle, histSal);
 
         List<TransactionRecord> txs = ledger.listTransactionsInRange(cycle.startDate(), cycle.endDate());
-        long bonuses = 0, otherInc = 0, totalExp = 0, liquidExp = 0, creditExp = 0, antExp = 0;
+        long bonuses = 0, receivedPaycheck = 0, totalExp = 0, liquidExp = 0, creditExp = 0, antExp = 0;
         int antCount = 0;
         List<BonusEvent> bonusEvents = new ArrayList<>();
 
@@ -130,7 +130,7 @@ public final class AnalyticsService {
                     bonuses += t.totalCents();
                     bonusEvents.add(new BonusEvent(t.id(), t.description(), t.totalCents(), t.occurredAt(), t.accountName(), t.auditNote()));
                 }
-                case "income" -> otherInc += t.totalCents();
+                case "income" -> receivedPaycheck += t.totalCents();
                 case "expense" -> {
                     totalExp += t.totalCents();
                     if ("credit".equals(t.accountType())) creditExp += t.totalCents();
@@ -143,7 +143,10 @@ public final class AnalyticsService {
             }
         }
 
-        long totalIncome = baseSalary + bonuses + otherInc;
+        // Opción A (ingresos reales): nunca asumimos salario fantasma no cobrado.
+        // Solo cuenta el dinero realmente ingresado (pagos 'income' + bonos 'bonus') dentro del ciclo activo.
+        boolean hasPaycheck = receivedPaycheck > 0;
+        long totalIncome = receivedPaycheck + bonuses;
         long available = totalIncome - totalExp;
         int elapsed = Math.max(1, cycle.elapsedDays(target));
         int remaining = Math.max(0, cycle.remainingDays(target));
@@ -158,9 +161,10 @@ public final class AnalyticsService {
 
         return new CycleSummary(
                 cycle, cycle.elapsedDays(target), remaining,
-                baseSalary, bonuses, otherInc, totalIncome,
+                expectedSalary, bonuses, receivedPaycheck, totalIncome,
                 totalExp, liquidExp, creditExp, antExp, antCount, antShare,
-                available, projSpend, projSavings, savingsPct, dailyBurn, dailySafe, bonusEvents
+                available, projSpend, projSavings, savingsPct, dailyBurn, dailySafe, bonusEvents,
+                expectedSalary, hasPaycheck
         );
     }
 
@@ -215,23 +219,9 @@ public final class AnalyticsService {
         LocalDate monthStart = ym.atDay(1);
         LocalDate monthEnd = ym.atEndOfMonth();
 
-        Profile prof = ledger.getProfile();
-        String ctype = prof != null ? prof.cycleType() : "quincenal";
-        SalaryRecord sal = ledger.getActiveSalary(monthEnd);
-        long base = sal != null ? sal.amountCents() : 0L;
-        long monthlySalary;
-        if (prof != null && prof.monthlySalaryCents() > 0) {
-            monthlySalary = prof.monthlySalaryCents();
-        } else {
-            monthlySalary = switch (ctype) {
-                case "quincenal" -> base * 2L;
-                case "catorcenal" -> Math.round(base * (30.0 / 14.0));
-                default -> base;
-            };
-        }
-
         List<TransactionRecord> txs = ledger.listTransactionsInRange(monthStart, monthEnd);
-        long extras = txs.stream()
+        // Ingresos REALES recibidos en el mes (pagos 'income' + bonos 'bonus'), sin inventar salario no cobrado.
+        long realMonthIncome = txs.stream()
                 .filter(t -> "bonus".equals(t.txType()) || "income".equals(t.txType()))
                 .mapToLong(TransactionRecord::totalCents)
                 .sum();
@@ -241,7 +231,7 @@ public final class AnalyticsService {
             YearMonth prev = ym.minusMonths(i);
             hist.add(new LocalDate[]{prev.atDay(1), prev.atEndOfMonth()});
         }
-        return buildReport("monthly", monthStart, monthEnd, monthlySalary + extras, "monthly", hist, target);
+        return buildReport("monthly", monthStart, monthEnd, realMonthIncome, "monthly", hist, target);
     }
 
     private PeriodReport buildReport(

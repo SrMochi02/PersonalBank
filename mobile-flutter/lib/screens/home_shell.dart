@@ -554,6 +554,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ? S.t('dash.income.monthly')
         : (ctype == 'quincenal' ? S.t('dash.income.semi') : S.t('dash.income.biweekly'));
     final income = (_analytics['cycle_income_cents'] as int?) ?? 0;
+    final expectedSal = (_analytics['expected_salary_cents'] as int?) ?? 0;
+    final hasPaycheck = (_analytics['has_paycheck_in_cycle'] as bool?) ?? (income > 0);
     final spent = (_analytics['cycle_expenses_cents'] as int?) ?? 0;
     final avail = (_analytics['cycle_available_cents'] as int?) ?? 0;
     final ant = (_analytics['cycle_ant_cents'] as int?) ?? 0;
@@ -563,6 +565,58 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
+        // Banner Opción A: si aún no se registra un pago real en este ciclo
+        if (!hasPaycheck) ...[
+          Container(
+            key: const Key('no_paycheck_banner'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _Ios.greenSoft,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: _Ios.green.withValues(alpha: 0.35), width: 0.9),
+            ),
+            child: Row(
+              children: [
+                _iconBadge(CupertinoIcons.money_dollar_circle_fill, _Ios.green, _Ios.card, size: 38),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        S.t('dash.no_paycheck_title'),
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: _Ios.ink),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        expectedSal > 0
+                            ? S.tf('dash.no_paycheck_sub_ref', [Money.formatUsd(expectedSal)])
+                            : S.t('dash.no_paycheck_sub'),
+                        style: TextStyle(fontSize: 11.5, color: _Ios.muted),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 34,
+                        child: FilledButton.icon(
+                          key: const Key('log_paycheck_banner_btn'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _Ios.green,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                          onPressed: _showPaycheckSheet,
+                          icon: const Icon(CupertinoIcons.check_mark_circled_solid, size: 15),
+                          label: Text(S.t('dash.no_paycheck_btn')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         // Hero Card Apple Wallet
         _iosCard(
           padding: const EdgeInsets.all(20),
@@ -619,7 +673,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 14),
 
-        // 3 Acciones rápidas (íconos limpios)
+        // 4 Acciones rápidas (íconos limpios)
         Row(
           children: [
             Expanded(
@@ -631,7 +685,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 onTap: _showQuickExpenseSheet,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _quickActionTile(
+                icon: CupertinoIcons.money_dollar_circle_fill,
+                color: _Ios.green,
+                bg: _Ios.greenSoft,
+                label: S.t('dash.act.paycheck'),
+                onTap: _showPaycheckSheet,
+              ),
+            ),
+            const SizedBox(width: 8),
             Expanded(
               child: _quickActionTile(
                 icon: CupertinoIcons.arrow_right_arrow_left,
@@ -641,12 +705,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 onTap: _showTransferSheet,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: _quickActionTile(
                 icon: CupertinoIcons.sparkles,
-                color: _Ios.green,
-                bg: _Ios.greenSoft,
+                color: _Ios.amber,
+                bg: _Ios.amberSoft,
                 label: S.t('dash.act.bonus'),
                 onTap: _showBonusSheet,
               ),
@@ -3138,41 +3202,229 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       );
 
+  Future<void> _showPaycheckSheet() async {
+    final expectedSal = (_analytics['expected_salary_cents'] as int?) ?? 0;
+    final hasEarlyBonus = (_analytics['has_bonus_without_paycheck'] as bool?) ?? false;
+    final amt = TextEditingController(text: expectedSal > 0 ? Money.formatPlain(expectedSal) : '');
+    final desc = TextEditingController(text: S.t('pay.def_desc'));
+    final accs = ((_balances['accounts'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .where((a) => a['account_type'] == 'debit' || a['account_type'] == 'cash')
+        .toList();
+    var accId = accs.any((a) => a['account_type'] == 'debit')
+        ? (accs.firstWhere((a) => a['account_type'] == 'debit')['id'] as String)
+        : (accs.isNotEmpty ? accs.first['id'] as String : BovedaConst.accDebitId);
+    var dateStr = Ids.todayIso();
+    var startNewCycle = !hasEarlyBonus;
+
+    await _showIosSheet(
+      StatefulBuilder(
+        builder: (ctx, setS) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(S.t('pay.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('pay.sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: amt,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+              decoration: InputDecoration(
+                labelText: S.tf('goals.sheet.amount', [Money.activeCode]),
+                hintText: '0.00',
+                prefixText: '${Money.activeSymbol} ',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(S.t('pay.dest'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ios.muted)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: accs.map((a) {
+                final id = a['id'] as String;
+                final sel = accId == id;
+                final isCash = a['account_type'] == 'cash';
+                return ChoiceChip(
+                  avatar: Icon(
+                    isCash ? CupertinoIcons.money_dollar_circle_fill : CupertinoIcons.creditcard_fill,
+                    size: 16,
+                    color: sel ? Colors.white : _Ios.green,
+                  ),
+                  label: Text(
+                    S.accountNameLabel(a['name'] as String?),
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: sel ? Colors.white : _Ios.ink),
+                  ),
+                  selected: sel,
+                  selectedColor: _Ios.green,
+                  backgroundColor: _Ios.elevated,
+                  side: BorderSide.none,
+                  onSelected: (_) => setS(() => accId = id),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final initD = DateTime.tryParse(dateStr) ?? DateTime.now();
+                final picked = await showDatePicker(
+                  context: ctx,
+                  initialDate: initD,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2035),
+                );
+                if (picked != null) {
+                  setS(() {
+                    dateStr = '${picked.year}-${picked.month.toString().padLeft(2, "0")}-${picked.day.toString().padLeft(2, "0")}';
+                  });
+                }
+              },
+              icon: const Icon(CupertinoIcons.calendar, size: 17),
+              label: Text(S.tf('sheet.date_lbl', [dateStr])),
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: desc, decoration: InputDecoration(labelText: S.t('pay.concept'))),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(S.t('pay.start_new'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      const SizedBox(height: 2),
+                      Text(
+                        hasEarlyBonus ? S.t('pay.early_bonus_sub') : S.t('pay.start_new_sub'),
+                        style: TextStyle(fontSize: 11.5, color: hasEarlyBonus ? _Ios.green : _Ios.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CupertinoSwitch(
+                  activeTrackColor: _Ios.green,
+                  value: startNewCycle,
+                  onChanged: (v) => setS(() => startNewCycle = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _Ios.green),
+                onPressed: () async {
+                  final c = Money.parseUsdToCents(amt.text);
+                  if (c <= 0) return;
+                  await widget.repo.recordPaycheck(
+                    amountCents: c,
+                    accountId: accId,
+                    occurredDate: dateStr,
+                    description: desc.text.trim(),
+                    startNewCycle: startNewCycle,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _reload();
+                  _toast(S.t('pay.saved_toast'));
+                },
+                child: Text(S.t('pay.save_btn')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showBonusSheet() async {
     final amt = TextEditingController();
     final desc = TextEditingController();
+    var dateStr = Ids.todayIso();
+    var startNewCycle = false;
     await _showIosSheet(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(S.t('bonus.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          Text(S.t('bonus.sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
-          const SizedBox(height: 14),
-          TextField(
-            controller: amt,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-            decoration: InputDecoration(labelText: S.tf('goals.sheet.amount', [Money.activeCode]), prefixText: '${Money.activeSymbol} '),
-          ),
-          const SizedBox(height: 10),
-          TextField(controller: desc, decoration: InputDecoration(labelText: S.t('tr.concept'), hintText: S.t('bonus.hint'))),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () async {
-                final c = Money.parseUsdToCents(amt.text);
-                if (c <= 0) return;
-                await widget.repo.recordBonus(amountCents: c, description: desc.text.trim().isEmpty ? S.t('bonus.def_desc') : desc.text.trim());
-                if (mounted) Navigator.pop(context);
-                _reload();
-                _toast(S.t('bonus.saved_toast'));
-              },
-              child: Text(S.t('bonus.btn')),
+      StatefulBuilder(
+        builder: (ctx, setS) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(S.t('bonus.title'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(S.t('bonus.sub'), style: TextStyle(color: _Ios.muted, fontSize: 12.5)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: amt,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+              decoration: InputDecoration(
+                labelText: S.tf('goals.sheet.amount', [Money.activeCode]),
+                hintText: '0.00',
+                prefixText: '${Money.activeSymbol} ',
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 10),
+            TextField(controller: desc, decoration: InputDecoration(labelText: S.t('tr.concept'), hintText: S.t('bonus.hint'))),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final initD = DateTime.tryParse(dateStr) ?? DateTime.now();
+                final picked = await showDatePicker(
+                  context: ctx,
+                  initialDate: initD,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2035),
+                );
+                if (picked != null) {
+                  setS(() {
+                    dateStr = '${picked.year}-${picked.month.toString().padLeft(2, "0")}-${picked.day.toString().padLeft(2, "0")}';
+                  });
+                }
+              },
+              icon: const Icon(CupertinoIcons.calendar, size: 17),
+              label: Text(S.tf('sheet.date_lbl', [dateStr])),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(S.t('bonus.next_cycle'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      const SizedBox(height: 2),
+                      Text(S.t('bonus.next_cycle_sub'), style: TextStyle(fontSize: 11.5, color: _Ios.muted)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CupertinoSwitch(
+                  activeTrackColor: _Ios.amber,
+                  value: startNewCycle,
+                  onChanged: (v) => setS(() => startNewCycle = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () async {
+                  final c = Money.parseUsdToCents(amt.text);
+                  if (c <= 0) return;
+                  await widget.repo.recordBonus(
+                    amountCents: c,
+                    description: desc.text.trim().isEmpty ? S.t('bonus.def_desc') : desc.text.trim(),
+                    occurredDate: dateStr,
+                    startNewCycle: startNewCycle,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _reload();
+                  _toast(S.t('bonus.saved_toast'));
+                },
+                child: Text(S.t('bonus.btn')),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -3298,14 +3550,15 @@ class _OnboardingView extends StatefulWidget {
 
 class _OnboardingViewState extends State<_OnboardingView> {
   final _name = TextEditingController();
-  final _salary = TextEditingController(text: '600.00');
-  final _cash = TextEditingController(text: '0.00');
-  final _debit = TextEditingController(text: '0.00');
-  final _creditLim = TextEditingController(text: '500.00');
-  final _savings = TextEditingController(text: '0.00');
+  final _salary = TextEditingController();
+  final _cash = TextEditingController();
+  final _debit = TextEditingController();
+  final _creditLim = TextEditingController();
+  final _savings = TextEditingController();
   late final TextEditingController _lanUrl;
   late final TextEditingController _lanPin;
   String _cycle = 'quincenal';
+  bool _alreadyPaid = false;
   bool _syncing = false;
   bool _showManualForm = false;
 
@@ -3519,15 +3772,73 @@ class _OnboardingViewState extends State<_OnboardingView> {
                       decoration: InputDecoration(labelText: S.t('onb.cycle')),
                     ),
                     const SizedBox(height: 10),
-                    TextField(controller: _salary, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.salary'))),
+                    TextField(
+                      controller: _salary,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: S.t('onb.salary'),
+                        hintText: S.t('onb.salary_hint'),
+                      ),
+                    ),
                     const SizedBox(height: 10),
-                    TextField(controller: _cash, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.cash'))),
+                    TextField(
+                      controller: _cash,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: S.t('onb.cash'), hintText: '0.00'),
+                    ),
                     const SizedBox(height: 10),
-                    TextField(controller: _debit, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.debit'))),
+                    TextField(
+                      controller: _debit,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: S.t('onb.debit'), hintText: '0.00'),
+                    ),
                     const SizedBox(height: 10),
-                    TextField(controller: _creditLim, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.credit_lim'))),
+                    TextField(
+                      controller: _creditLim,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: S.t('onb.credit_lim'), hintText: '0.00'),
+                    ),
                     const SizedBox(height: 10),
-                    TextField(controller: _savings, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: S.t('onb.savings'))),
+                    TextField(
+                      controller: _savings,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: S.t('onb.savings'), hintText: '0.00'),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: _Ios.bg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _Ios.border, width: 0.7),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  S.t('onb.already_paid'),
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ios.ink),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _alreadyPaid ? S.t('onb.already_paid_on') : S.t('onb.already_paid_off'),
+                                  style: TextStyle(fontSize: 11.5, color: _Ios.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          CupertinoSwitch(
+                            activeTrackColor: _Ios.green,
+                            value: _alreadyPaid,
+                            onChanged: (v) => setState(() => _alreadyPaid = v),
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 14),
                     SizedBox(
                       width: double.infinity,
@@ -3545,6 +3856,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                             creditLimitCents: Money.parseUsdToCents(_creditLim.text),
                             creditDebtCents: 0,
                             savingsCents: Money.parseUsdToCents(_savings.text),
+                            salaryAlreadyReceived: _alreadyPaid,
                           );
                           widget.onDone();
                         },

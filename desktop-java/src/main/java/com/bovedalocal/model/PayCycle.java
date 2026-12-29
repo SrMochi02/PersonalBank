@@ -68,8 +68,30 @@ public record PayCycle(
             }
         }
 
-        // Quincenal: [1..splitDay] y [splitDay+1..fin de mes]
+        // Quincenal: [1..splitDay] y [splitDay+1..fin de mes], con soporte para inicio adelantado por anchorDate
+        // (por ejemplo, cuando un bono o pago cae 1-3 días antes del 1 o del 16).
         int split = (cutoffDay >= 10 && cutoffDay <= 20) ? cutoffDay : 15;
+        if (anchorDate != null && !target.isBefore(anchorDate)) {
+            long daysFromAnchor = ChronoUnit.DAYS.between(anchorDate, target);
+            int aDay = anchorDate.getDayOfMonth();
+            boolean isCustomAnchor = aDay != 1 && aDay != (split + 1);
+            if (isCustomAnchor && daysFromAnchor <= 17) {
+                LocalDate customEnd;
+                if (aDay <= split && aDay >= split - 4) {
+                    // Bono/pago adelantado justo antes de la 2da quincena -> cierra al fin de ese mes
+                    customEnd = anchorDate.withDayOfMonth(anchorDate.lengthOfMonth());
+                } else if (aDay >= anchorDate.lengthOfMonth() - 4) {
+                    // Bono/pago adelantado justo antes del día 1 -> cierra en el corte del mes siguiente
+                    YearMonth nextYm = YearMonth.from(anchorDate).plusMonths(1);
+                    customEnd = nextYm.atDay(Math.min(split, nextYm.lengthOfMonth()));
+                } else {
+                    customEnd = anchorDate.plusDays(14);
+                }
+                if (!target.isAfter(customEnd)) {
+                    return new PayCycle("quincenal", anchorDate, customEnd);
+                }
+            }
+        }
         if (target.getDayOfMonth() <= split) {
             return new PayCycle("quincenal", target.withDayOfMonth(1), target.withDayOfMonth(split));
         } else {

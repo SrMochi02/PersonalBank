@@ -301,10 +301,12 @@ class BovedaRepository {
     required int creditLimitCents,
     required int creditDebtCents,
     required int savingsCents,
+    bool salaryAlreadyReceived = false,
   }) async {
     final db = await LocalDatabase.instance;
     final ts = Ids.nowIso();
     final today = Ids.todayIso();
+    final effAnchor = anchorDate.isEmpty ? today : anchorDate;
 
     await _putAndTrack(db, 'profile', {
       'id': BovedaConst.defaultProfileId,
@@ -312,7 +314,7 @@ class BovedaRepository {
       'currency': 'USD',
       'cycle_type': cycleType,
       'cutoff_day': cutoffDay,
-      'anchor_date': anchorDate.isEmpty ? today : anchorDate,
+      'anchor_date': effAnchor,
       'onboarding_completed': 1,
       'monthly_salary_cents': cycleType == 'mensual' ? baseSalaryCents : 0,
       'first_half_salary_cents': 0,
@@ -331,9 +333,20 @@ class BovedaRepository {
         .toList();
     await _saveSlots(prefs);
 
+    final recordInitialPaycheck = salaryAlreadyReceived && baseSalaryCents > 0;
+    final paycheckAccId = (debitCents == 0 && cashCents >= baseSalaryCents)
+        ? BovedaConst.accCashId
+        : BovedaConst.accDebitId;
+    final effCash = (recordInitialPaycheck && paycheckAccId == BovedaConst.accCashId)
+        ? (cashCents - baseSalaryCents)
+        : cashCents;
+    final effDebit = (recordInitialPaycheck && paycheckAccId == BovedaConst.accDebitId)
+        ? (debitCents - baseSalaryCents)
+        : debitCents;
+
     final accs = [
-      (BovedaConst.accCashId, 'Efectivo', 'cash', cashCents, 0),
-      (BovedaConst.accDebitId, 'Débito Principal', 'debit', debitCents, 0),
+      (BovedaConst.accCashId, 'Efectivo', 'cash', effCash, 0),
+      (BovedaConst.accDebitId, 'Débito Principal', 'debit', effDebit, 0),
       (BovedaConst.accCreditId, 'Tarjeta de Crédito', 'credit', creditDebtCents, creditLimitCents),
       (BovedaConst.accSavingsId, 'Ahorros', 'savings', savingsCents, 0),
     ];
@@ -356,12 +369,25 @@ class BovedaRepository {
       'id': Ids.uuidV7(),
       'amount_cents': baseSalaryCents,
       'effective_from': today,
-      'note': 'Salario base inicial',
+      'note': 'Salario de referencia inicial',
       'created_at': ts,
       'updated_hlc': Ids.nextHlc(deviceId),
       'device_id': deviceId,
       'deleted_at': null,
     });
+
+    if (recordInitialPaycheck) {
+      await recordTransaction(
+        txType: 'income',
+        accountId: paycheckAccId,
+        totalCents: baseSalaryCents,
+        category: 'Ingresos',
+        subcategory: 'Pago / Salario',
+        description: S.isEn ? 'Initial cycle paycheck' : 'Pago inicial del ciclo',
+        occurredAt: '${effAnchor}T09:00:00',
+        auditNote: S.isEn ? 'Initial paycheck included in opening balance' : 'Pago inicial incluido en saldo de apertura',
+      );
+    }
   }
 
   // ---------------- CUENTAS Y LEDGER ----------------
@@ -510,13 +536,72 @@ class BovedaRepository {
     }
   }
 
+  Future<void> advanceCycleAnchor(String dateIso) async {
+    final db = await LocalDatabase.instance;
+    final cur = await getProfile();
+    if (cur == null) return;
+    final d = DateTime.tryParse(dateIso) ?? DateTime.now();
+    final ymd = '${d.year}-${d.month.toString().padLeft(2, "0")}-${d.day.toString().padLeft(2, "0")}';
+    final copy = Map<String, Object?>.from(cur);
+    copy['anchor_date'] = ymd;
+    if ((copy['cycle_type'] as String?) == 'mensual') {
+      copy['cutoff_day'] = d.day.clamp(1, 28);
+    }
+    copy['updated_hlc'] = Ids.nextHlc(deviceId);
+    copy['device_id'] = deviceId;
+    await _putAndTrack(db, 'profile', copy);
+  }
+
+  Future<void> recordPaycheck({
+    required int amountCents,
+    String? accountId,
+    String? occurredDate,
+    String description = '',
+    bool startNewCycle = true,
+  }) async {
+    if (amountCents <= 0) return;
+    final target = accountId ?? BovedaConst.accDebitId;
+    final today = Ids.todayIso();
+    final payDate = (occurredDate != null && occurredDate.trim().length >= 10)
+        ? occurredDate.trim().substring(0, 10)
+        : today;
+    final occTs = payDate == today ? Ids.localNowIso() : '${payDate}T09:00:00';
+    if (startNewCycle) {
+      await advanceCycleAnchor(payDate);
+    }
+    await recordTransaction(
+      txType: 'income',
+      accountId: target,
+      totalCents: amountCents,
+      category: 'Ingresos',
+      subcategory: 'Pago / Salario',
+      description: description.trim().isEmpty
+          ? (S.isEn ? 'Paycheck received' : 'Pago de salario recibido')
+          : description.trim(),
+      occurredAt: occTs,
+      auditNote: startNewCycle
+          ? (S.isEn ? 'Real paycheck · started new cycle on $payDate' : 'Pago real · inició nuevo ciclo el $payDate')
+          : (S.isEn ? 'Real paycheck added to active cycle' : 'Pago real sumado al ciclo activo'),
+    );
+  }
+
   Future<void> recordBonus({
     required int amountCents,
     required String description,
     String? accountId,
+    String? occurredDate,
     String auditNote = '',
+    bool startNewCycle = false,
   }) async {
     final target = accountId ?? BovedaConst.accDebitId;
+    final today = Ids.todayIso();
+    final effDate = (occurredDate != null && occurredDate.trim().length >= 10)
+        ? occurredDate.trim().substring(0, 10)
+        : today;
+    final occTs = effDate == today ? Ids.localNowIso() : '${effDate}T12:00:00';
+    if (startNewCycle) {
+      await advanceCycleAnchor(effDate);
+    }
     await recordTransaction(
       txType: 'bonus',
       accountId: target,
@@ -524,7 +609,12 @@ class BovedaRepository {
       category: 'Bono / Ingreso Extra',
       subcategory: 'Extraordinario',
       description: description,
-      auditNote: auditNote.isEmpty ? 'Bono auditado en Android (${Ids.todayIso()})' : auditNote,
+      occurredAt: occTs,
+      auditNote: auditNote.isEmpty
+          ? (startNewCycle
+              ? 'Bono adelantado · inició nuevo ciclo ($effDate)'
+              : 'Bono auditado en Android ($effDate)')
+          : auditNote,
     );
   }
 
@@ -642,8 +732,8 @@ class BovedaRepository {
     }
 
     final txs = await db.query('transactions', where: 'deleted_at IS NULL');
-    int cyBonuses = 0, cyExp = 0, cyAnt = 0;
-    int monthExp = 0, monthAnt = 0, monthExtras = 0;
+    int cyPaycheck = 0, cyBonuses = 0, cyExp = 0, cyAnt = 0;
+    int monthExp = 0, monthAnt = 0, monthRealIncome = 0;
     final monthPrefix = '${now.year}-${now.month.toString().padLeft(2, "0")}';
     final catSpend = <String, int>{};
 
@@ -656,6 +746,7 @@ class BovedaRepository {
       final cat = (t['category'] as String?) ?? 'Otros';
 
       if (occ.compareTo(cycle.startIso) >= 0 && occ.compareTo(cycle.endIso) <= 0) {
+        if (type == 'income') cyPaycheck += amt;
         if (type == 'bonus') cyBonuses += amt;
         if (type == 'expense') {
           cyExp += amt;
@@ -663,7 +754,7 @@ class BovedaRepository {
         }
       }
       if (occ.startsWith(monthPrefix)) {
-        if (type == 'bonus' || type == 'income') monthExtras += amt;
+        if (type == 'bonus' || type == 'income') monthRealIncome += amt;
         if (type == 'expense') {
           monthExp += amt;
           if (ant) monthAnt += amt;
@@ -684,12 +775,11 @@ class BovedaRepository {
     }
     exceeded.sort((a, b) => (b['excess_cents'] as int).compareTo(a['excess_cents'] as int));
 
-    final monthlySalary = monthlyCfg > 0
-        ? monthlyCfg
-        : (cycleType == 'quincenal'
-            ? cycleBaseSal * 2
-            : (cycleType == 'catorcenal' ? (cycleBaseSal * (30.0 / 14.0)).round() : cycleBaseSal));
-    final monthIncome = monthlySalary + monthExtras;
+    // Opción A (ingresos reales): solo suma pagos ('income') y bonos ('bonus') efectivamente recibidos.
+    final cyTotalIncome = cyPaycheck + cyBonuses;
+    final hasPaycheckInCycle = cyPaycheck > 0;
+    final hasBonusWithoutPaycheck = cyBonuses > 0 && !hasPaycheckInCycle;
+    final monthIncome = monthRealIncome;
 
     // Ahorro REAL depositado en Metas + transferencias directas a Ahorros (evita proyecciones infladas de $300+)
     final vaultMoves = await db.query('savings_movements', where: 'deleted_at IS NULL');
@@ -738,7 +828,7 @@ class BovedaRepository {
         return occ.compareTo(cycle.startIso) >= 0 && occ.compareTo(cycle.endIso) <= 0;
       }).toList();
 
-      final scopeIncome = scope == 'cycle' ? (cycleBaseSal + cyBonuses) : monthIncome;
+      final scopeIncome = scope == 'cycle' ? cyTotalIncome : monthIncome;
       final scopeRealSaved = scope == 'cycle' ? realSavedCycle : realSavedMonth;
       int scopeSpent = 0, scopeAnt = 0;
       final scopeCats = <String, int>{};
@@ -894,11 +984,15 @@ class BovedaRepository {
 
     return {
       'cycle': cycle,
-      'cycle_income_cents': cycleBaseSal + cyBonuses,
+      'expected_salary_cents': cycleBaseSal,
+      'cycle_paycheck_cents': cyPaycheck,
+      'has_paycheck_in_cycle': hasPaycheckInCycle,
+      'has_bonus_without_paycheck': hasBonusWithoutPaycheck,
+      'cycle_income_cents': cyTotalIncome,
       'cycle_bonuses_cents': cyBonuses,
       'cycle_expenses_cents': cyExp,
       'cycle_ant_cents': cyAnt,
-      'cycle_available_cents': (cycleBaseSal + cyBonuses) - cyExp,
+      'cycle_available_cents': cyTotalIncome - cyExp,
       'month_income_cents': monthIncome,
       'month_expenses_cents': monthExp,
       'month_ant_cents': monthAnt,

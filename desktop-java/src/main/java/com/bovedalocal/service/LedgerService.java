@@ -65,7 +65,7 @@ public final class LedgerService {
             long savingsOpeningCents
     ) {
         return saveOnboarding(name, "USD", cycleType, cutoffDay, anchorDate, baseSalaryCents,
-                cashOpeningCents, debitOpeningCents, creditLimitCents, creditDebtCents, savingsOpeningCents);
+                cashOpeningCents, debitOpeningCents, creditLimitCents, creditDebtCents, savingsOpeningCents, false);
     }
 
     public Profile saveOnboarding(
@@ -81,6 +81,24 @@ public final class LedgerService {
             long creditDebtCents,
             long savingsOpeningCents
     ) {
+        return saveOnboarding(name, currency, cycleType, cutoffDay, anchorDate, baseSalaryCents,
+                cashOpeningCents, debitOpeningCents, creditLimitCents, creditDebtCents, savingsOpeningCents, false);
+    }
+
+    public Profile saveOnboarding(
+            String name,
+            String currency,
+            String cycleType,
+            int cutoffDay,
+            String anchorDate,
+            long baseSalaryCents,
+            long cashOpeningCents,
+            long debitOpeningCents,
+            long creditLimitCents,
+            long creditDebtCents,
+            long savingsOpeningCents,
+            boolean salaryAlreadyReceived
+    ) {
         if (name == null || name.isBlank()) throw new IllegalArgumentException("El nombre es obligatorio");
         if (!List.of("quincenal", "catorcenal", "mensual").contains(cycleType)) {
             throw new IllegalArgumentException("cycleType debe ser quincenal, catorcenal o mensual");
@@ -89,6 +107,16 @@ public final class LedgerService {
         String today = Ids.todayIso();
         String effAnchor = (anchorDate != null && !anchorDate.isBlank()) ? Ids.parseDate(anchorDate).toString() : today;
         String ts = Ids.nowIso();
+
+        // Si el usuario indica que su saldo inicial YA incluye el pago de este ciclo,
+        // evitamos duplicar el saldo descontándolo del opening_balance de la cuenta receptora
+        // y registrándolo como transacción real 'income' del ciclo activo.
+        boolean recordInitialPaycheck = salaryAlreadyReceived && baseSalaryCents > 0;
+        String paycheckAccount = (debitOpeningCents == 0 && cashOpeningCents >= baseSalaryCents) ? ACC_CASH_ID : ACC_DEBIT_ID;
+        long effCashOpen = (recordInitialPaycheck && ACC_CASH_ID.equals(paycheckAccount))
+                ? (cashOpeningCents - baseSalaryCents) : cashOpeningCents;
+        long effDebitOpen = (recordInitialPaycheck && ACC_DEBIT_ID.equals(paycheckAccount))
+                ? (debitOpeningCents - baseSalaryCents) : debitOpeningCents;
 
         try (Connection conn = db.open()) {
             conn.setAutoCommit(false);
@@ -132,8 +160,8 @@ public final class LedgerService {
                     }
                 }
 
-                upsertDefaultAccount(conn, ACC_CASH_ID, "Efectivo", "cash", cashOpeningCents, 0L, ts);
-                upsertDefaultAccount(conn, ACC_DEBIT_ID, "Débito Principal", "debit", debitOpeningCents, 0L, ts);
+                upsertDefaultAccount(conn, ACC_CASH_ID, "Efectivo", "cash", effCashOpen, 0L, ts);
+                upsertDefaultAccount(conn, ACC_DEBIT_ID, "Débito Principal", "debit", effDebitOpen, 0L, ts);
                 upsertDefaultAccount(conn, ACC_CREDIT_ID, "Tarjeta de Crédito", "credit", creditDebtCents, creditLimitCents, ts);
                 upsertDefaultAccount(conn, ACC_SAVINGS_ID, "Ahorros", "savings", savingsOpeningCents, 0L, ts);
 
@@ -145,7 +173,7 @@ public final class LedgerService {
                         ps.setString(1, Ids.uuidV7());
                         ps.setLong(2, Math.max(0L, baseSalaryCents));
                         ps.setString(3, today);
-                        ps.setString(4, curSal == null ? "Salario base inicial" : "Actualización de salario base");
+                        ps.setString(4, curSal == null ? "Salario de referencia inicial" : "Actualización de salario de referencia");
                         ps.setString(5, ts);
                         ps.setString(6, Ids.nextHlc(deviceId));
                         ps.setString(7, deviceId);
@@ -160,6 +188,14 @@ public final class LedgerService {
             }
         } catch (SQLException e) {
             throw new RuntimeException("Error guardando onboarding", e);
+        }
+        if (recordInitialPaycheck) {
+            recordTransaction(
+                    "income", paycheckAccount, null, baseSalaryCents,
+                    "Ingresos", "Pago / Salario", "Pago inicial del ciclo",
+                    effAnchor + "T09:00:00", false,
+                    "Pago inicial incluido en saldo de apertura", null
+            );
         }
         return getProfile();
     }
@@ -757,7 +793,43 @@ public final class LedgerService {
         return getTransaction(txId);
     }
 
-    public TransactionRecord recordBonus(long amountCents, String description, String accountId, String occurredAt, String auditNote) {
+    /**
+     * Inicia un nuevo ciclo real desde la fecha dada (ej. al recibir pago en día irregular o un bono 1 día antes del pago).
+     */
+    public void advanceCycleAnchor(String dateIso) {
+        Profile cur = getProfile();
+        if (cur == null) return;
+        LocalDate d = (dateIso != null && !dateIso.isBlank()) ? Ids.parseDate(dateIso) : LocalDate.now();
+        int newCutoff = cur.cutoffDay();
+        if ("mensual".equalsIgnoreCase(cur.cycleType())) {
+            newCutoff = Math.max(1, Math.min(28, d.getDayOfMonth()));
+        }
+        try (Connection conn = db.open();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE profile SET anchor_date=?, cutoff_day=?, updated_hlc=?, device_id=? WHERE id=?")) {
+            ps.setString(1, d.toString());
+            ps.setInt(2, newCutoff);
+            ps.setString(3, Ids.nextHlc(deviceId));
+            ps.setString(4, deviceId);
+            ps.setString(5, cur.id());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Error actualizando inicio de ciclo", e);
+        }
+    }
+
+    /**
+     * Registra un pago real recibido (catorcena, quincena, salario o abono) acreditando la cuenta real elegida.
+     * Si startNewCycle es true, alinea el inicio del ciclo activo exactamente a la fecha real de pago.
+     */
+    public TransactionRecord recordPaycheck(
+            long amountCents,
+            String accountId,
+            String occurredDateIso,
+            String description,
+            boolean startNewCycle
+    ) {
+        if (amountCents <= 0) throw new IllegalArgumentException("El monto del pago debe ser mayor que $0.00");
         String target = accountId;
         if (target == null || target.isBlank()) {
             BalancesSummary sum = getBalancesSummary();
@@ -767,11 +839,56 @@ public final class LedgerService {
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException("No hay cuenta líquida disponible"));
         }
+        LocalDate payDate = (occurredDateIso != null && !occurredDateIso.isBlank())
+                ? Ids.parseDate(occurredDateIso) : LocalDate.now();
+        String occTs = payDate.equals(LocalDate.now())
+                ? java.time.LocalDateTime.now().withNano(0).toString()
+                : payDate + "T09:00:00";
+        String cleanDesc = (description == null || description.isBlank()) ? "Pago de salario recibido" : description.trim();
+        if (startNewCycle) {
+            advanceCycleAnchor(payDate.toString());
+        }
+        return recordTransaction(
+                "income", target, null, amountCents,
+                "Ingresos", "Pago / Salario", cleanDesc, occTs, false,
+                startNewCycle ? "Pago real · inició nuevo ciclo el " + payDate : "Pago real sumado al ciclo activo",
+                null
+        );
+    }
+
+    public TransactionRecord recordBonus(long amountCents, String description, String accountId, String occurredAt, String auditNote) {
+        return recordBonus(amountCents, description, accountId, occurredAt, auditNote, false);
+    }
+
+    public TransactionRecord recordBonus(
+            long amountCents, String description, String accountId,
+            String occurredAt, String auditNote, boolean startNewCycle
+    ) {
+        String target = accountId;
+        if (target == null || target.isBlank()) {
+            BalancesSummary sum = getBalancesSummary();
+            target = sum.accounts().stream()
+                    .filter(a -> "debit".equals(a.accountType()) || "cash".equals(a.accountType()))
+                    .map(AccountBalance::id)
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("No hay cuenta líquida disponible"));
+        }
+        String effOcc = (occurredAt == null || occurredAt.isBlank())
+                ? java.time.LocalDateTime.now().withNano(0).toString()
+                : occurredAt.trim();
+        if (startNewCycle) {
+            String dateOnly = effOcc.length() >= 10 ? effOcc.substring(0, 10) : LocalDate.now().toString();
+            advanceCycleAnchor(dateOnly);
+        }
+        String effAudit = auditNote == null ? "" : auditNote.trim();
+        if (effAudit.isBlank() && startNewCycle) {
+            effAudit = "Bono adelantado · inició nuevo ciclo";
+        }
         return recordTransaction(
                 "bonus", target, null, amountCents,
                 "Bono / Ingreso Extra", "Extraordinario",
                 (description == null || description.isBlank()) ? "Bono extraordinario" : description.trim(),
-                occurredAt, false, auditNote, null
+                effOcc, false, effAudit, null
         );
     }
 

@@ -10,7 +10,8 @@ import 'package:bovedalocal_mobile/services/security_service.dart';
 
 class _FakeRepo extends BovedaRepository {
   final bool hasProfile;
-  _FakeRepo({this.hasProfile = false}) {
+  final bool hasPaycheckInCycle;
+  _FakeRepo({this.hasProfile = false, this.hasPaycheckInCycle = true}) {
     profileSlots = const [
       UserProfileSlot(id: 'default', label: 'Carlos', dbFile: 'bovedalocal_android.db', colorHex: 0xFF007AFF),
       UserProfileSlot(id: 'p_other', label: 'María', dbFile: 'personalbank_profile_p_other.db', colorHex: 0xFF248A3D),
@@ -60,11 +61,15 @@ class _FakeRepo extends BovedaRepository {
   @override
   Future<Map<String, dynamic>> getCycleAndMonthlyAnalytics() async => {
         'cycle': PayCycle.compute('catorcenal', DateTime(2026, 12, 23), 15, DateTime(2026, 12, 18)),
-        'cycle_income_cents': 52000,
+        'expected_salary_cents': 52000,
+        'cycle_paycheck_cents': hasPaycheckInCycle ? 52000 : 0,
+        'has_paycheck_in_cycle': hasPaycheckInCycle,
+        'has_bonus_without_paycheck': false,
+        'cycle_income_cents': hasPaycheckInCycle ? 52000 : 0,
         'cycle_bonuses_cents': 0,
         'cycle_expenses_cents': 500,
         'cycle_ant_cents': 350,
-        'cycle_available_cents': 51500,
+        'cycle_available_cents': (hasPaycheckInCycle ? 52000 : 0) - 500,
         'month_income_cents': 104000,
         'month_expenses_cents': 500,
         'month_ant_cents': 350,
@@ -350,5 +355,38 @@ void main() {
 
     await SecurityService.disableAllLock('default');
     await AppTheme.setMode('light');
+  });
+
+  testWidgets('Onboarding has no prefilled fake numbers & Option A banner opens Paycheck sheet', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_lang': 'es'});
+    await S.setLang('es');
+
+    // 1. Onboarding manual form must NOT pre-fill 600.00 or 500.00
+    final repoOnb = _FakeRepo(hasProfile: false);
+    await repoOnb.init();
+    await tester.pumpWidget(BovedaLocalApp(repo: repoOnb));
+    await tester.pumpAndSettle();
+    final switchFinder = find.text('¿Tu saldo de arriba ya incluye el pago de este ciclo?');
+    await tester.scrollUntilVisible(switchFinder, 250, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('600.00'), findsNothing);
+    expect(find.text('500.00'), findsNothing);
+    expect(switchFinder, findsOneWidget);
+
+    // 2. Dashboard with hasPaycheckInCycle == false shows Option A banner and opens Log Paycheck sheet
+    final repoNoPay = _FakeRepo(hasProfile: true, hasPaycheckInCycle: false);
+    await repoNoPay.init();
+    await tester.pumpWidget(BovedaLocalApp(key: UniqueKey(), repo: repoNoPay));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('no_paycheck_banner')), findsOneWidget);
+    expect(find.text('¿Ya recibiste tu pago de este ciclo?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('log_paycheck_banner_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Recibí mi Pago'), findsOneWidget);
+    expect(find.text('Iniciar nuevo ciclo desde esta fecha'), findsOneWidget);
+    expect(find.text('Registrar Pago Real'), findsOneWidget);
   });
 }

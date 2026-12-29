@@ -91,7 +91,7 @@ public final class MainFrame extends JFrame {
         sidebarAvatarHolder = new JPanel(new BorderLayout());
         sidebarAvatarHolder.setOpaque(false);
 
-        dashboardPanel = new DashboardPanel(ctx, this::openBonusDialog);
+        dashboardPanel = new DashboardPanel(ctx, this::openBonusDialog, this::openPaycheckDialog);
         vaultPanel = new VaultPanel(ctx);
         ledgerPanel = new LedgerPanel(ctx);
         analyticsPanel = new AnalyticsPanel(ctx);
@@ -287,7 +287,9 @@ public final class MainFrame extends JFrame {
 
         JButton btnTransfer = BankingTheme.secondaryButton(I18n.t("top.transfer"));
         btnTransfer.addActionListener(e -> openTransferDialog());
-        JButton btnBonus = BankingTheme.emeraldButton(I18n.t("top.bonus"));
+        JButton btnPaycheck = BankingTheme.emeraldButton(I18n.t("top.paycheck"));
+        btnPaycheck.addActionListener(e -> openPaycheckDialog());
+        JButton btnBonus = BankingTheme.secondaryButton(I18n.t("top.bonus"));
         btnBonus.addActionListener(e -> openBonusDialog());
         JButton btnQuick = BankingTheme.primaryButton(I18n.t("top.quick_expense"));
         btnQuick.addActionListener(e -> {
@@ -297,6 +299,7 @@ public final class MainFrame extends JFrame {
 
         right.add(lblLanBadge);
         right.add(btnTransfer);
+        right.add(btnPaycheck);
         right.add(btnBonus);
         right.add(btnQuick);
         top.add(right, BorderLayout.EAST);
@@ -334,6 +337,10 @@ public final class MainFrame extends JFrame {
         am.put("pbZoomIn", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { BankingTheme.zoomIn(); } });
         am.put("pbZoomOut", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { BankingTheme.zoomOut(); } });
         am.put("pbZoomReset", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { BankingTheme.resetZoom(); } });
+    }
+
+    private void openPaycheckDialog() {
+        new PaycheckDialog(this, ctx).setVisible(true);
     }
 
     private void openBonusDialog() {

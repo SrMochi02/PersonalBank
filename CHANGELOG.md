@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes de **PersonalBank** (proyecto personal sin fines de lucro creado 100% con IA).
 
+## [2.2.0] — Ingresos Reales (`+ Recibí mi Pago`), Ciclos Flexibles, Bono Adelantado y Nuevo Onboarding Limpio
+
+### PC Desktop (Java 21 + Swing + SQLite) y Android (Flutter + SQLite)
+- **Cero ingresos fantasma (Opción A):** el salario configurado pasa a ser únicamente una **referencia editable**. Tu ciclo activo nunca suma dinero que aún no has recibido; si todavía no cobras, muestra el ingreso en `$0.00` con un aviso limpio **`¿Ya recibiste tu pago de este ciclo? → + Recibí mi Pago`**, manteniendo visibles tus saldos reales de **Efectivo** y **Débito**.
+- **Nuevo botón y flujo `+ Recibí mi Pago`:** acredita el monto exacto que realmente te depositaron en **Débito** o **Efectivo**, con fecha real editable y la opción **`Iniciar nuevo ciclo desde esta fecha`** — perfecto para catorcenas o pagos en fechas irregulares.
+- **Soporte para bonos adelantados (1 día antes del pago):** en **`+ Bono`** ahora puedes activar **`Este bono es para mi próximo ciclo`**, abriendo el nuevo ciclo en la fecha del bono para que al día siguiente tu pago real se sume junto al bono en el mismo ciclo.
+- **Onboarding limpio y sin valores falsos pre-llenados (Android y PC):** se eliminaron los montos de ejemplo pre-escritos (`600.00`, `500.00`, `0.00`), reemplazados por campos vacíos con texto guía (`hintText`), y se añadió el interruptor **`¿Tu saldo de arriba ya incluye el pago de este ciclo?`** para evitar duplicar tu saldo inicial.
+- **Pruebas automatizadas:** **17 / 17 PC Java OK** + **7 / 7 Android Flutter OK**.
+
 ## [2.1.0] — Gastos Rápidos (`+`), Gráficos Nativos, Ajustes en Sub-pantallas, Buscador/Filtros, Papelera, Backup y Sesión de 15 Minutos
 
 ### Android (Flutter + SQLite) y PC (Java 21 + Swing + SQLite)

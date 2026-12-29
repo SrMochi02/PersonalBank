@@ -191,6 +191,12 @@ class Ids {
     return '${u.year}-${p(u.month)}-${p(u.day)}T${p(u.hour)}:${p(u.minute)}:${p(u.second)}Z';
   }
 
+  static String localNowIso() {
+    final d = DateTime.now();
+    String p(int n) => n.toString().padLeft(2, '0');
+    return '${d.year}-${p(d.month)}-${p(d.day)}T${p(d.hour)}:${p(d.minute)}:${p(d.second)}';
+  }
+
   static String todayIso() {
     final d = DateTime.now();
     String p(int n) => n.toString().padLeft(2, '0');
@@ -261,6 +267,26 @@ class PayCycle {
       }
     }
     final split = (cutoffDay >= 10 && cutoffDay <= 20) ? cutoffDay : 15;
+    final a = DateTime(anchor.year, anchor.month, anchor.day);
+    if (!target.isBefore(a)) {
+      final daysFromAnchor = target.difference(a).inDays;
+      final aLastDay = DateTime(a.year, a.month + 1, 0).day;
+      final isCustomAnchor = a.day != 1 && a.day != (split + 1);
+      if (isCustomAnchor && daysFromAnchor <= 17) {
+        late DateTime customEnd;
+        if (a.day <= split && a.day >= split - 4) {
+          customEnd = DateTime(a.year, a.month + 1, 0);
+        } else if (a.day >= aLastDay - 4) {
+          final nextMonthLast = DateTime(a.year, a.month + 2, 0).day;
+          customEnd = DateTime(a.year, a.month + 1, split.clamp(1, nextMonthLast));
+        } else {
+          customEnd = a.add(const Duration(days: 14));
+        }
+        if (!target.isAfter(customEnd)) {
+          return PayCycle('quincenal', a, customEnd);
+        }
+      }
+    }
     if (target.day <= split) {
       return PayCycle('quincenal', DateTime(target.year, target.month, 1), DateTime(target.year, target.month, split));
     }

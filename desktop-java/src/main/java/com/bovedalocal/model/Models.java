@@ -167,7 +167,9 @@ public final class Models {
             double savingsCapacityPct,
             long dailyBurnCents,
             long dailySafeSpendCents,
-            List<BonusEvent> bonusEvents
+            List<BonusEvent> bonusEvents,
+            long expectedSalaryCents,
+            boolean hasPaycheckInCycle
     ) {}
 
     public record QuickView(
