@@ -5,6 +5,8 @@ import javax.swing.*;
 import javax.swing.border.AbstractBorder;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
+import javax.swing.plaf.basic.BasicComboBoxUI;
+import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import java.awt.*;
@@ -208,8 +210,21 @@ public final class BankingTheme {
         UIManager.put("TextField.background", INPUT_BG);
         UIManager.put("TextField.foreground", TEXT);
         UIManager.put("TextField.caretForeground", ACCENT);
+        UIManager.put("PasswordField.background", INPUT_BG);
+        UIManager.put("PasswordField.foreground", TEXT);
+        UIManager.put("PasswordField.caretForeground", ACCENT);
+        UIManager.put("TextArea.background", INPUT_BG);
+        UIManager.put("TextArea.foreground", TEXT);
         UIManager.put("ComboBox.background", INPUT_BG);
         UIManager.put("ComboBox.foreground", TEXT);
+        UIManager.put("ComboBox.selectionBackground", ACCENT_SOFT);
+        UIManager.put("ComboBox.selectionForeground", TEXT);
+        UIManager.put("List.background", CARD);
+        UIManager.put("List.foreground", TEXT);
+        UIManager.put("List.selectionBackground", ACCENT_SOFT);
+        UIManager.put("List.selectionForeground", TEXT);
+        UIManager.put("PopupMenu.background", CARD);
+        UIManager.put("PopupMenu.border", BorderFactory.createLineBorder(BORDER_STRONG));
         UIManager.put("CheckBox.background", CARD);
         UIManager.put("CheckBox.foreground", TEXT);
         UIManager.put("ScrollPane.background", CARD);
@@ -499,6 +514,70 @@ public final class BankingTheme {
         cb.setBackground(INPUT_BG);
         cb.setForeground(TEXT);
         cb.setFont(FONT_BODY);
+        cb.setOpaque(false);
+        cb.setUI(new BasicComboBoxUI() {
+            @Override
+            protected JButton createArrowButton() {
+                JButton b = new JButton() {
+                    @Override
+                    protected void paintComponent(Graphics g) {
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                        int cx = getWidth() / 2;
+                        int cy = getHeight() / 2;
+                        g2.setColor(MUTED);
+                        g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                        g2.drawLine(cx - 4, cy - 2, cx, cy + 2);
+                        g2.drawLine(cx, cy + 2, cx + 4, cy - 2);
+                        g2.dispose();
+                    }
+                };
+                b.setOpaque(false);
+                b.setContentAreaFilled(false);
+                b.setBorderPainted(false);
+                b.setFocusPainted(false);
+                b.setPreferredSize(new Dimension(28, 28));
+                return b;
+            }
+
+            @Override
+            public void paint(Graphics g, JComponent c) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = c.getWidth();
+                int h = c.getHeight();
+                g2.setColor(INPUT_BG);
+                g2.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, 9, 9));
+                g2.setColor(c.hasFocus() ? ACCENT : BORDER_STRONG);
+                g2.setStroke(new BasicStroke(c.hasFocus() ? 1.4f : 1f));
+                g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2f, h - 2f, 9, 9));
+                g2.dispose();
+                super.paint(g, c);
+            }
+
+            @Override
+            public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+                // Fondo ya pintado redondeado en paint()
+            }
+        });
+        cb.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                JLabel lbl = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                lbl.setFont(FONT_BODY);
+                lbl.setBorder(new EmptyBorder(5, 10, 5, 8));
+                if (index == -1) {
+                    lbl.setOpaque(false);
+                    lbl.setForeground(TEXT);
+                } else {
+                    lbl.setOpaque(true);
+                    lbl.setBackground(isSelected ? ACCENT_SOFT : CARD);
+                    lbl.setForeground(isSelected ? (darkMode ? Color.WHITE : TEXT) : TEXT);
+                }
+                return lbl;
+            }
+        });
+        cb.setBorder(new EmptyBorder(2, 4, 2, 4));
         Dimension pref = cb.getPreferredSize();
         cb.setPreferredSize(new Dimension(Math.max(130, pref.width), Math.max(36, pref.height)));
         cb.setMinimumSize(new Dimension(90, 34));
@@ -575,6 +654,21 @@ public final class BankingTheme {
         h.setPreferredSize(new Dimension(h.getPreferredSize().width, 34));
         h.setReorderingAllowed(false);
         h.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER));
+        h.setDefaultRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int r, int c) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, v, sel, foc, r, c);
+                lbl.setOpaque(true);
+                lbl.setBackground(CARD_ALT);
+                lbl.setForeground(SUBTLE);
+                lbl.setFont(FONT_KICKER);
+                lbl.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER),
+                        new EmptyBorder(0, 12, 0, 12)
+                ));
+                return lbl;
+            }
+        });
     }
 
     public static DefaultTableCellRenderer rightMonoRenderer() {
@@ -595,12 +689,66 @@ public final class BankingTheme {
         };
     }
 
+    public static void styleScrollPane(JScrollPane sp, Color trackBg) {
+        sp.setBackground(trackBg);
+        sp.getViewport().setBackground(trackBg);
+        sp.getVerticalScrollBar().setUI(new AppleScrollBarUI(trackBg));
+        sp.getHorizontalScrollBar().setUI(new AppleScrollBarUI(trackBg));
+        sp.getVerticalScrollBar().setPreferredSize(new Dimension(10, Integer.MAX_VALUE));
+        sp.getHorizontalScrollBar().setPreferredSize(new Dimension(Integer.MAX_VALUE, 10));
+        sp.getVerticalScrollBar().setOpaque(true);
+        sp.getHorizontalScrollBar().setOpaque(true);
+        JPanel corner = new JPanel();
+        corner.setBackground(trackBg);
+        sp.setCorner(ScrollPaneConstants.LOWER_RIGHT_CORNER, corner);
+    }
+
+    private static final class AppleScrollBarUI extends BasicScrollBarUI {
+        private final Color trackBg;
+        AppleScrollBarUI(Color trackBg) { this.trackBg = trackBg; }
+
+        @Override protected void configureScrollBarColors() {
+            this.trackColor = trackBg;
+            this.thumbColor = BORDER_STRONG;
+        }
+
+        @Override protected JButton createDecreaseButton(int orientation) { return zeroButton(); }
+        @Override protected JButton createIncreaseButton(int orientation) { return zeroButton(); }
+
+        private JButton zeroButton() {
+            JButton b = new JButton();
+            b.setPreferredSize(new Dimension(0, 0));
+            b.setMinimumSize(new Dimension(0, 0));
+            b.setMaximumSize(new Dimension(0, 0));
+            return b;
+        }
+
+        @Override protected void paintTrack(Graphics g, JComponent c, Rectangle trackBounds) {
+            g.setColor(trackBg);
+            g.fillRect(trackBounds.x, trackBounds.y, trackBounds.width, trackBounds.height);
+        }
+
+        @Override protected void paintThumb(Graphics g, JComponent c, Rectangle thumbBounds) {
+            if (thumbBounds.isEmpty() || !scrollbar.isEnabled()) return;
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(isDragging ? MUTED : BORDER_STRONG);
+            int pad = 2;
+            g2.fill(new RoundRectangle2D.Float(
+                    thumbBounds.x + pad, thumbBounds.y + pad,
+                    Math.max(4, thumbBounds.width - pad * 2),
+                    Math.max(16, thumbBounds.height - pad * 2),
+                    6, 6
+            ));
+            g2.dispose();
+        }
+    }
+
     public static JScrollPane cleanScroll(Component view) {
         JScrollPane sp = new JScrollPane(view);
         sp.setBorder(new RoundedLineBorder(BORDER, 10));
-        sp.getViewport().setBackground(CARD);
-        sp.setBackground(CARD);
         sp.getVerticalScrollBar().setUnitIncrement(16);
+        styleScrollPane(sp, CARD);
         return sp;
     }
 

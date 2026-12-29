@@ -171,8 +171,8 @@ public final class VaultPanel extends JPanel {
         goalsListPanel.setBorder(new EmptyBorder(0, 0, 0, 6));
         JScrollPane goalsScroll = new JScrollPane(goalsListPanel);
         goalsScroll.setBorder(null);
-        goalsScroll.getViewport().setBackground(BankingTheme.CARD);
         goalsScroll.getVerticalScrollBar().setUnitIncrement(14);
+        BankingTheme.styleScrollPane(goalsScroll, BankingTheme.CARD);
         goalsCard.add(goalsScroll, BorderLayout.CENTER);
         topSplit.add(goalsCard);
 

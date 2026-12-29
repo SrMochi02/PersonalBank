@@ -105,8 +105,8 @@ public final class OnboardingDialog extends JDialog {
 
         JScrollPane scroll = new JScrollPane(formCard);
         scroll.setBorder(null);
-        scroll.getViewport().setBackground(BankingTheme.BG);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+        BankingTheme.styleScrollPane(scroll, BankingTheme.BG);
         root.add(scroll, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));

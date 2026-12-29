@@ -219,7 +219,7 @@ public final class DashboardPanel extends JPanel {
         JScrollPane pageScroll = new JScrollPane(stack);
         pageScroll.setBorder(null);
         pageScroll.getVerticalScrollBar().setUnitIncrement(18);
-        pageScroll.getViewport().setBackground(BankingTheme.BG);
+        BankingTheme.styleScrollPane(pageScroll, BankingTheme.BG);
         add(pageScroll, BorderLayout.CENTER);
     }
 

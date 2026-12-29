@@ -188,7 +188,7 @@ public final class SettingsPanel extends JPanel {
         JScrollPane scroll = new JScrollPane(stack);
         scroll.setBorder(null);
         scroll.getVerticalScrollBar().setUnitIncrement(18);
-        scroll.getViewport().setBackground(BankingTheme.BG);
+        BankingTheme.styleScrollPane(scroll, BankingTheme.BG);
         add(scroll, BorderLayout.CENTER);
     }
 

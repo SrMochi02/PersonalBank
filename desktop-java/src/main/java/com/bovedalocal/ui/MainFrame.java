@@ -310,7 +310,8 @@ public final class MainFrame extends JFrame {
             boolean active = e.getKey().equals(key);
             BankingTheme.AppleButton b = e.getValue();
             if (active) {
-                b.setPalette(BankingTheme.CARD, BankingTheme.CARD, BankingTheme.ACCENT);
+                Color activeBg = BankingTheme.isDarkMode() ? BankingTheme.CARD_ALT : BankingTheme.CARD;
+                b.setPalette(activeBg, activeBg, BankingTheme.ACCENT);
             } else {
                 b.setPalette(new Color(0, 0, 0, 0), BankingTheme.NAV_HOVER, BankingTheme.MUTED);
             }
