@@ -61,20 +61,22 @@ public final class AnalyticsPanel extends JPanel {
 
     public AnalyticsPanel(AppContext ctx) {
         this.ctx = ctx;
-        setLayout(new BorderLayout(0, 14));
+        setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
-        setBorder(new EmptyBorder(18, 24, 20, 24));
         BankingTheme.styleCombo(cbBudPeriod);
 
+        JPanel stack = BankingTheme.responsiveScrollStack(18, 24, 22, 24);
+
         JPanel topCard = BankingTheme.card(new BorderLayout(0, 12));
-        JPanel head = new JPanel(new BorderLayout(10, 4));
+        topCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel head = new JPanel(new BorderLayout(10, 6));
         head.setOpaque(false);
         JPanel hLeft = new JPanel(new GridLayout(2, 1, 0, 2));
         hLeft.setOpaque(false);
         hLeft.add(BankingTheme.sectionTitle(I18n.t("an.title")));
         hLeft.add(lblTimingNote);
 
-        JPanel toggle = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JPanel toggle = new JPanel(new BankingTheme.WrapLayout(FlowLayout.RIGHT, 6, 2));
         toggle.setOpaque(false);
         btnCycle.addActionListener(e -> { scope = "cycle"; updateToggleStyle(); refresh(); });
         btnMonthly.addActionListener(e -> { scope = "monthly"; updateToggleStyle(); refresh(); });
@@ -87,7 +89,7 @@ public final class AnalyticsPanel extends JPanel {
         toggle.add(btnMonthly);
         toggle.add(btnAll);
         toggle.add(btnRunNow);
-        head.add(hLeft, BorderLayout.WEST);
+        head.add(hLeft, BorderLayout.CENTER);
         head.add(toggle, BorderLayout.EAST);
         topCard.add(head, BorderLayout.NORTH);
 
@@ -106,10 +108,12 @@ public final class AnalyticsPanel extends JPanel {
                 new EmptyBorder(8, 12, 8, 12)
         ));
         topCard.add(tipsBox, BorderLayout.SOUTH);
-        add(topCard, BorderLayout.NORTH);
+        stack.add(topCard);
+        stack.add(Box.createVerticalStrut(14));
 
         JPanel midGrid = new JPanel(new GridLayout(1, 2, 14, 0));
         midGrid.setOpaque(false);
+        midGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel cutsCard = BankingTheme.card(new BorderLayout(0, 8));
         cutsCard.add(BankingTheme.colorDotTitle(I18n.t("an.cuts_title"), BankingTheme.AMBER), BorderLayout.NORTH);
@@ -118,7 +122,9 @@ public final class AnalyticsPanel extends JPanel {
         tc.getColumnModel().getColumn(0).setPreferredWidth(150);
         tc.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
         tc.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
-        cutsCard.add(BankingTheme.cleanScroll(tc), BorderLayout.CENTER);
+        JScrollPane spCuts = BankingTheme.cleanScroll(tc);
+        spCuts.setPreferredSize(new Dimension(320, 260));
+        cutsCard.add(spCuts, BorderLayout.CENTER);
         midGrid.add(cutsCard);
 
         JPanel catCard = BankingTheme.card(new BorderLayout(0, 8));
@@ -127,13 +133,16 @@ public final class AnalyticsPanel extends JPanel {
         BankingTheme.styleTable(tcat);
         tcat.getColumnModel().getColumn(1).setCellRenderer(BankingTheme.rightMonoRenderer());
         tcat.getColumnModel().getColumn(2).setCellRenderer(BankingTheme.rightMonoRenderer());
-        catCard.add(BankingTheme.cleanScroll(tcat), BorderLayout.CENTER);
+        JScrollPane spCat = BankingTheme.cleanScroll(tcat);
+        spCat.setPreferredSize(new Dimension(320, 260));
+        catCard.add(spCat, BorderLayout.CENTER);
         midGrid.add(catCard);
-        add(midGrid, BorderLayout.CENTER);
+        stack.add(midGrid);
+        stack.add(Box.createVerticalStrut(14));
 
         JPanel budCard = BankingTheme.card(new BorderLayout(0, 8));
-        budCard.setPreferredSize(new Dimension(400, 175));
-        JPanel budTop = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        budCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel budTop = new JPanel(new BankingTheme.WrapLayout(FlowLayout.LEFT, 10, 4));
         budTop.setOpaque(false);
         budTop.add(BankingTheme.sectionTitle(I18n.t("an.budgets_title")));
         budTop.add(cbBudCat);
@@ -171,8 +180,11 @@ public final class AnalyticsPanel extends JPanel {
         budgetTable.getColumnModel().getColumn(0).setMinWidth(0);
         budgetTable.getColumnModel().getColumn(0).setMaxWidth(0);
         budgetTable.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
-        budCard.add(BankingTheme.cleanScroll(budgetTable), BorderLayout.CENTER);
-        add(budCard, BorderLayout.SOUTH);
+        JScrollPane spBud = BankingTheme.cleanScroll(budgetTable);
+        spBud.setPreferredSize(new Dimension(400, 145));
+        budCard.add(spBud, BorderLayout.CENTER);
+        stack.add(budCard);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     private void updateToggleStyle() {
@@ -182,8 +194,8 @@ public final class AnalyticsPanel extends JPanel {
     }
 
     private void setBtnActive(BankingTheme.AppleButton b, boolean active) {
-        if (active) b.setPalette(BankingTheme.ACCENT, new Color(0x00, 0x5E, 0xC4), Color.WHITE);
-        else b.setPalette(BankingTheme.NEUTRAL_BTN, new Color(0xDC, 0xDC, 0xE3), BankingTheme.TEXT);
+        if (active) b.setPalette(BankingTheme.ACCENT, BankingTheme.ACCENT_HOVER, Color.WHITE);
+        else b.setPalette(BankingTheme.NEUTRAL_BTN, BankingTheme.NEUTRAL_HOVER, BankingTheme.TEXT);
     }
 
     public void refresh() {

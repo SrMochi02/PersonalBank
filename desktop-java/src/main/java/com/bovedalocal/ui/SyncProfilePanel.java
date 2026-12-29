@@ -77,10 +77,7 @@ public final class SyncProfilePanel extends JPanel {
         BankingTheme.styleCombo(cbConvTo);
         cbLang.setSelectedIndex(I18n.isEnglish() ? 1 : 0);
 
-        JPanel stack = new JPanel();
-        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
-        stack.setBackground(BankingTheme.BG);
-        stack.setBorder(new EmptyBorder(20, 26, 26, 26));
+        JPanel stack = BankingTheme.responsiveScrollStack(20, 26, 26, 26);
 
         JPanel topGrid = new JPanel(new GridLayout(1, 2, 16, 0));
         topGrid.setOpaque(false);
@@ -237,11 +234,7 @@ public final class SyncProfilePanel extends JPanel {
 
         stack.add(bottomGrid);
 
-        JScrollPane scroll = new JScrollPane(stack);
-        scroll.setBorder(null);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
-        BankingTheme.styleScrollPane(scroll, BankingTheme.BG);
-        add(scroll, BorderLayout.CENTER);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     private void fetchRatesAsync(JButton btn) {

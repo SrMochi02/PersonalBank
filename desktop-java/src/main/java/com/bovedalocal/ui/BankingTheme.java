@@ -7,6 +7,7 @@ import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicScrollBarUI;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import java.awt.*;
@@ -31,7 +32,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class BankingTheme {
     private static volatile boolean darkMode = false;
+    private static volatile double uiScale = 1.0;
     private static volatile Path themeConfigFile = null;
+    private static volatile Path scaleConfigFile = null;
     private static final List<Runnable> THEME_LISTENERS = new CopyOnWriteArrayList<>();
 
     // Paleta activa (Light por defecto, mutable en vivo para Dark Mode macOS)
@@ -70,13 +73,48 @@ public final class BankingTheme {
     public static void init(Path dataDir) {
         if (dataDir == null) return;
         themeConfigFile = dataDir.resolve("ui_theme.txt");
+        scaleConfigFile = dataDir.resolve("ui_scale.txt");
         try {
             if (Files.exists(themeConfigFile)) {
                 String saved = Files.readString(themeConfigFile, StandardCharsets.UTF_8).trim().toLowerCase();
                 applyPalette("dark".equals(saved));
             }
         } catch (Exception ignored) {}
+        try {
+            if (Files.exists(scaleConfigFile)) {
+                double s = Double.parseDouble(Files.readString(scaleConfigFile, StandardCharsets.UTF_8).trim());
+                if (s >= 0.85 && s <= 1.35) {
+                    uiScale = s;
+                    rebuildFonts();
+                }
+            }
+        } catch (Exception ignored) {}
     }
+
+    public static double getUiScale() {
+        return uiScale;
+    }
+
+    public static void setUiScale(double scale) {
+        double clamped = Math.max(0.85, Math.min(1.35, Math.round(scale * 20.0) / 20.0));
+        if (Math.abs(clamped - uiScale) < 0.001) return;
+        uiScale = clamped;
+        rebuildFonts();
+        if (scaleConfigFile != null) {
+            try {
+                if (scaleConfigFile.getParent() != null) Files.createDirectories(scaleConfigFile.getParent());
+                Files.writeString(scaleConfigFile, String.format(java.util.Locale.US, "%.2f", uiScale), StandardCharsets.UTF_8);
+            } catch (Exception ignored) {}
+        }
+        applyGlobalLookAndFeel();
+        for (Runnable r : THEME_LISTENERS) {
+            try { r.run(); } catch (Exception ignored) {}
+        }
+    }
+
+    public static void zoomIn() { setUiScale(uiScale + 0.10); }
+    public static void zoomOut() { setUiScale(uiScale - 0.10); }
+    public static void resetZoom() { setUiScale(1.0); }
 
     public static boolean isDarkMode() {
         return darkMode;
@@ -170,17 +208,33 @@ public final class BankingTheme {
         }
     }
 
-    // Escala tipográfica limpia
+    // Escala tipográfica limpia (dinámica según zoom / escala UI)
     private static final String FONT_FAMILY = resolveFontFamily();
-    public static final Font FONT_HERO = new Font(FONT_FAMILY, Font.BOLD, 30);
-    public static final Font FONT_TITLE = new Font(FONT_FAMILY, Font.BOLD, 21);
-    public static final Font FONT_SUBTITLE = new Font(FONT_FAMILY, Font.BOLD, 15);
-    public static final Font FONT_KPI = new Font(FONT_FAMILY, Font.BOLD, 22);
-    public static final Font FONT_BODY = new Font(FONT_FAMILY, Font.PLAIN, 13);
-    public static final Font FONT_BOLD = new Font(FONT_FAMILY, Font.BOLD, 13);
-    public static final Font FONT_CAPTION = new Font(FONT_FAMILY, Font.PLAIN, 12);
-    public static final Font FONT_KICKER = new Font(FONT_FAMILY, Font.BOLD, 11);
-    public static final Font FONT_MONO = new Font("Consolas", Font.BOLD, 13);
+    public static Font FONT_HERO = new Font(FONT_FAMILY, Font.BOLD, 30);
+    public static Font FONT_TITLE = new Font(FONT_FAMILY, Font.BOLD, 21);
+    public static Font FONT_SUBTITLE = new Font(FONT_FAMILY, Font.BOLD, 15);
+    public static Font FONT_KPI = new Font(FONT_FAMILY, Font.BOLD, 22);
+    public static Font FONT_BODY = new Font(FONT_FAMILY, Font.PLAIN, 13);
+    public static Font FONT_BOLD = new Font(FONT_FAMILY, Font.BOLD, 13);
+    public static Font FONT_CAPTION = new Font(FONT_FAMILY, Font.PLAIN, 12);
+    public static Font FONT_KICKER = new Font(FONT_FAMILY, Font.BOLD, 11);
+    public static Font FONT_MONO = new Font("Consolas", Font.BOLD, 13);
+
+    private static int sc(int px) {
+        return Math.max(9, (int) Math.round(px * uiScale));
+    }
+
+    private static void rebuildFonts() {
+        FONT_HERO = new Font(FONT_FAMILY, Font.BOLD, sc(30));
+        FONT_TITLE = new Font(FONT_FAMILY, Font.BOLD, sc(21));
+        FONT_SUBTITLE = new Font(FONT_FAMILY, Font.BOLD, sc(15));
+        FONT_KPI = new Font(FONT_FAMILY, Font.BOLD, sc(22));
+        FONT_BODY = new Font(FONT_FAMILY, Font.PLAIN, sc(13));
+        FONT_BOLD = new Font(FONT_FAMILY, Font.BOLD, sc(13));
+        FONT_CAPTION = new Font(FONT_FAMILY, Font.PLAIN, sc(12));
+        FONT_KICKER = new Font(FONT_FAMILY, Font.BOLD, sc(11));
+        FONT_MONO = new Font("Consolas", Font.BOLD, sc(13));
+    }
 
     private BankingTheme() {}
 
@@ -750,6 +804,146 @@ public final class BankingTheme {
         sp.getVerticalScrollBar().setUnitIncrement(16);
         styleScrollPane(sp, CARD);
         return sp;
+    }
+
+    /** Estiliza JTabbedPane estilo Apple macOS (sin pestañas blancas de Windows L&F en Modo Oscuro). */
+    public static void styleTabbedPane(JTabbedPane tabs) {
+        tabs.setFont(FONT_BOLD);
+        tabs.setBackground(CARD);
+        tabs.setForeground(TEXT);
+        tabs.setOpaque(false);
+        tabs.setBorder(null);
+        tabs.setUI(new BasicTabbedPaneUI() {
+            @Override
+            protected void installDefaults() {
+                super.installDefaults();
+                tabAreaInsets = new Insets(2, 0, 10, 0);
+                contentBorderInsets = new Insets(0, 0, 0, 0);
+                tabInsets = new Insets(7, 16, 7, 16);
+                selectedTabPadInsets = new Insets(0, 0, 0, 0);
+            }
+
+            @Override
+            protected void paintTabBackground(Graphics g, int tabPlacement, int tabIndex, int x, int y, int w, int h, boolean isSelected) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(isSelected ? ACCENT_SOFT : CARD_ALT);
+                g2.fill(new RoundRectangle2D.Float(x + 2, y + 1, w - 6, h - 2, 10, 10));
+                if (isSelected) {
+                    g2.setColor(ACCENT);
+                    g2.setStroke(new BasicStroke(1.2f));
+                    g2.draw(new RoundRectangle2D.Float(x + 2.5f, y + 1.5f, w - 7f, h - 3f, 10, 10));
+                }
+                g2.dispose();
+            }
+
+            @Override
+            protected void paintTabBorder(Graphics g, int tabPlacement, int tabIndex, int x, int y, int w, int h, boolean isSelected) {
+                // Borde ya dibujado en paintTabBackground
+            }
+
+            @Override
+            protected void paintContentBorder(Graphics g, int tabPlacement, int selectedIndex) {
+                // Sin bordes blancos de Windows L&F
+            }
+
+            @Override
+            protected void paintFocusIndicator(Graphics g, int tabPlacement, Rectangle[] rects, int tabIndex, Rectangle iconRect, Rectangle textRect, boolean isSelected) {
+                // Sin borde punteado
+            }
+
+            @Override
+            protected void paintText(Graphics g, int tabPlacement, Font font, FontMetrics metrics, int tabIndex, String title, Rectangle textRect, boolean isSelected) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g2.setFont(font);
+                g2.setColor(isSelected ? ACCENT : MUTED);
+                g2.drawString(title, textRect.x, textRect.y + metrics.getAscent());
+                g2.dispose();
+            }
+        });
+    }
+
+    /** Stack vertical que siempre se ajusta al 100% del ancho visible de la ventana al redimensionar o hacer zoom. */
+    public static final class ResponsiveStackPanel extends JPanel implements Scrollable {
+        public ResponsiveStackPanel(Insets pad) {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setBackground(BG);
+            setBorder(new EmptyBorder(pad));
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 20; }
+        @Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return 80; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    public static ResponsiveStackPanel responsiveScrollStack(int top, int left, int bottom, int right) {
+        return new ResponsiveStackPanel(new Insets(top, left, bottom, right));
+    }
+
+    public static JScrollPane wrapResponsiveScroll(JComponent content) {
+        JScrollPane sp = new JScrollPane(
+                content,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+        );
+        sp.setBorder(null);
+        sp.getVerticalScrollBar().setUnitIncrement(20);
+        styleScrollPane(sp, BG);
+        return sp;
+    }
+
+    /** FlowLayout que salta de línea automáticamente y reporta su altura real cuando la ventana se estrecha. */
+    public static final class WrapLayout extends FlowLayout {
+        public WrapLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        @Override public Dimension preferredLayoutSize(Container target) { return layoutSize(target, true); }
+        @Override public Dimension minimumLayoutSize(Container target) {
+            Dimension min = layoutSize(target, false);
+            min.width -= (getHgap() + 1);
+            return min;
+        }
+
+        private Dimension layoutSize(Container target, boolean preferred) {
+            synchronized (target.getTreeLock()) {
+                int targetWidth = target.getSize().width;
+                Container container = target;
+                while (targetWidth == 0 && container.getParent() != null) {
+                    container = container.getParent();
+                    targetWidth = container.getSize().width;
+                }
+                if (targetWidth <= 0) targetWidth = Integer.MAX_VALUE;
+                int hgap = getHgap(), vgap = getVgap();
+                Insets insets = target.getInsets();
+                int maxWidth = targetWidth - (insets.left + insets.right + hgap * 2);
+                Dimension dim = new Dimension(0, 0);
+                int rowWidth = 0, rowHeight = 0;
+                int count = target.getComponentCount();
+                for (int i = 0; i < count; i++) {
+                    Component m = target.getComponent(i);
+                    if (!m.isVisible()) continue;
+                    Dimension d = preferred ? m.getPreferredSize() : m.getMinimumSize();
+                    if (rowWidth + d.width > maxWidth && rowWidth > 0) {
+                        dim.width = Math.max(dim.width, rowWidth);
+                        if (dim.height > 0) dim.height += vgap;
+                        dim.height += rowHeight;
+                        rowWidth = 0;
+                        rowHeight = 0;
+                    }
+                    if (rowWidth != 0) rowWidth += hgap;
+                    rowWidth += d.width;
+                    rowHeight = Math.max(rowHeight, d.height);
+                }
+                dim.width = Math.max(dim.width, rowWidth) + insets.left + insets.right + hgap * 2;
+                if (dim.height > 0) dim.height += vgap;
+                dim.height += rowHeight + insets.top + insets.bottom + vgap * 2;
+                return dim;
+            }
+        }
     }
 
     public static JScrollPane darkScroll(Component view) {

@@ -37,10 +37,7 @@ public final class SettingsPanel extends JPanel {
         setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
 
-        JPanel stack = new JPanel();
-        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
-        stack.setBackground(BankingTheme.BG);
-        stack.setBorder(new EmptyBorder(20, 26, 26, 26));
+        JPanel stack = BankingTheme.responsiveScrollStack(20, 26, 26, 26);
 
         // 1. TARJETA DE PERFIL PERSONAL Y FOTO LOCAL
         JPanel profileCard = BankingTheme.card(new BorderLayout(0, 14));
@@ -105,18 +102,21 @@ public final class SettingsPanel extends JPanel {
         stack.add(profileCard);
         stack.add(Box.createVerticalStrut(16));
 
-        // 2. APARIENCIA (MODO OSCURO / CLARO) + IDIOMA
+        // 2. APARIENCIA (MODO OSCURO / CLARO + ZOOM) + IDIOMA
         JPanel midGrid = new JPanel(new GridLayout(1, 2, 16, 0));
         midGrid.setOpaque(false);
-        midGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 195));
+        midGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 240));
         midGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JPanel themeCard = BankingTheme.card(new BorderLayout(0, 12));
+        JPanel themeCard = BankingTheme.card(new BorderLayout(0, 10));
         JPanel tHead = new JPanel(new GridLayout(2, 1, 0, 3));
         tHead.setOpaque(false);
         tHead.add(BankingTheme.sectionTitle(I18n.t("set.appearance_title")));
         tHead.add(BankingTheme.mutedLabel(I18n.t("set.appearance_sub")));
         themeCard.add(tHead, BorderLayout.NORTH);
+
+        JPanel themeControls = new JPanel(new GridLayout(2, 1, 0, 10));
+        themeControls.setOpaque(false);
 
         JPanel themeBtns = new JPanel(new GridLayout(1, 2, 10, 0));
         themeBtns.setOpaque(false);
@@ -130,7 +130,25 @@ public final class SettingsPanel extends JPanel {
         btnDark.addActionListener(e -> BankingTheme.setDarkMode(true));
         themeBtns.add(btnLight);
         themeBtns.add(btnDark);
-        themeCard.add(themeBtns, BorderLayout.SOUTH);
+
+        JPanel zoomRow = new JPanel(new BorderLayout(8, 0));
+        zoomRow.setOpaque(false);
+        zoomRow.add(BankingTheme.mutedLabel(I18n.t("set.zoom_label")), BorderLayout.WEST);
+        JPanel zoomBtns = new JPanel(new GridLayout(1, 4, 6, 0));
+        zoomBtns.setOpaque(false);
+        double curScale = BankingTheme.getUiScale();
+        for (double z : new double[]{0.90, 1.00, 1.10, 1.25}) {
+            String lbl = ((int) Math.round(z * 100)) + "%";
+            boolean activeZ = Math.abs(curScale - z) < 0.03;
+            BankingTheme.AppleButton bz = activeZ ? BankingTheme.primaryButton(lbl) : BankingTheme.secondaryButton(lbl);
+            bz.addActionListener(e -> BankingTheme.setUiScale(z));
+            zoomBtns.add(bz);
+        }
+        zoomRow.add(zoomBtns, BorderLayout.CENTER);
+
+        themeControls.add(themeBtns);
+        themeControls.add(zoomRow);
+        themeCard.add(themeControls, BorderLayout.SOUTH);
         midGrid.add(themeCard);
 
         JPanel langCard = BankingTheme.card(new BorderLayout(0, 12));
@@ -185,11 +203,7 @@ public final class SettingsPanel extends JPanel {
 
         stack.add(secCard);
 
-        JScrollPane scroll = new JScrollPane(stack);
-        scroll.setBorder(null);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
-        BankingTheme.styleScrollPane(scroll, BankingTheme.BG);
-        add(scroll, BorderLayout.CENTER);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     private void chooseAvatarPhoto() {

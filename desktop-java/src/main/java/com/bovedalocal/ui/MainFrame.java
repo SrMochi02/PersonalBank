@@ -49,8 +49,9 @@ public final class MainFrame extends JFrame {
         int w = Math.min(1440, (int) Math.round(screen.width * 0.94));
         int h = Math.min(920, (int) Math.round(screen.height * 0.92));
         setSize(w, h);
-        setMinimumSize(new Dimension(Math.min(1120, w), Math.min(720, h)));
+        setMinimumSize(new Dimension(Math.min(860, w), Math.min(560, h)));
         setLocationRelativeTo(null);
+        installZoomShortcuts();
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) {
@@ -149,8 +150,9 @@ public final class MainFrame extends JFrame {
     }
 
     private JPanel buildSidebar() {
-        JPanel sb = new JPanel(new BorderLayout(0, 18));
-        sb.setPreferredSize(new Dimension(246, 0));
+        JPanel sb = new JPanel(new BorderLayout(0, 14));
+        int sbW = Math.max(204, Math.min(265, (int) Math.round(228 * BankingTheme.getUiScale())));
+        sb.setPreferredSize(new Dimension(sbW, 0));
         sb.setBackground(BankingTheme.SIDEBAR);
         sb.setBorder(BorderFactory.createCompoundBorder(
                 new MatteBorder(0, 0, 0, 1, BankingTheme.BORDER),
@@ -265,11 +267,11 @@ public final class MainFrame extends JFrame {
     }
 
     private JPanel buildTopbar() {
-        JPanel top = new JPanel(new BorderLayout());
+        JPanel top = new JPanel(new BorderLayout(12, 4));
         top.setBackground(BankingTheme.BG);
         top.setBorder(BorderFactory.createCompoundBorder(
                 new MatteBorder(0, 0, 1, 0, BankingTheme.BORDER),
-                new EmptyBorder(16, 26, 14, 26)
+                new EmptyBorder(14, 22, 12, 22)
         ));
 
         JPanel left = new JPanel(new GridLayout(2, 1, 0, 2));
@@ -278,9 +280,9 @@ public final class MainFrame extends JFrame {
         lblTopTitle.setForeground(BankingTheme.TEXT);
         left.add(lblTopTitle);
         left.add(lblTopSub);
-        top.add(left, BorderLayout.WEST);
+        top.add(left, BorderLayout.CENTER);
 
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 2));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         right.setOpaque(false);
 
         JButton btnTransfer = BankingTheme.secondaryButton(I18n.t("top.transfer"));
@@ -316,6 +318,22 @@ public final class MainFrame extends JFrame {
                 b.setPalette(new Color(0, 0, 0, 0), BankingTheme.NAV_HOVER, BankingTheme.MUTED);
             }
         }
+    }
+
+    private void installZoomShortcuts() {
+        JRootPane rp = getRootPane();
+        InputMap im = rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap am = rp.getActionMap();
+        int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        im.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_EQUALS, mask), "pbZoomIn");
+        im.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_PLUS, mask), "pbZoomIn");
+        im.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ADD, mask), "pbZoomIn");
+        im.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_MINUS, mask), "pbZoomOut");
+        im.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SUBTRACT, mask), "pbZoomOut");
+        im.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_0, mask), "pbZoomReset");
+        am.put("pbZoomIn", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { BankingTheme.zoomIn(); } });
+        am.put("pbZoomOut", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { BankingTheme.zoomOut(); } });
+        am.put("pbZoomReset", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { BankingTheme.resetZoom(); } });
     }
 
     private void openBonusDialog() {

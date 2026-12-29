@@ -81,10 +81,7 @@ public final class DashboardPanel extends JPanel {
         setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
 
-        JPanel stack = new JPanel();
-        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
-        stack.setBackground(BankingTheme.BG);
-        stack.setBorder(new EmptyBorder(20, 26, 28, 26));
+        JPanel stack = BankingTheme.responsiveScrollStack(20, 26, 28, 26);
 
         // 1. HERO CARD
         JPanel hero = BankingTheme.card(new BorderLayout(0, 16));
@@ -216,11 +213,7 @@ public final class DashboardPanel extends JPanel {
         recentCard.add(rsp, BorderLayout.CENTER);
         stack.add(recentCard);
 
-        JScrollPane pageScroll = new JScrollPane(stack);
-        pageScroll.setBorder(null);
-        pageScroll.getVerticalScrollBar().setUnitIncrement(18);
-        BankingTheme.styleScrollPane(pageScroll, BankingTheme.BG);
-        add(pageScroll, BorderLayout.CENTER);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     public void focusQuickExpense() {

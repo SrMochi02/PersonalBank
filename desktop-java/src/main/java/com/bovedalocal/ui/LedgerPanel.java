@@ -67,11 +67,13 @@ public final class LedgerPanel extends JPanel {
 
     public LedgerPanel(AppContext ctx) {
         this.ctx = ctx;
-        setLayout(new BorderLayout(0, 16));
+        setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
-        setBorder(new EmptyBorder(20, 26, 22, 26));
+
+        JPanel stack = BankingTheme.responsiveScrollStack(18, 24, 22, 24);
 
         JPanel formCard = BankingTheme.card(new BorderLayout(0, 12));
+        formCard.setAlignmentX(Component.LEFT_ALIGNMENT);
         formCard.add(BankingTheme.sectionTitle(I18n.t("ledger.new_title")), BorderLayout.NORTH);
 
         JPanel fields = new JPanel(new GridLayout(2, 4, 12, 10));
@@ -127,16 +129,18 @@ public final class LedgerPanel extends JPanel {
         centerForm.add(itemActions, BorderLayout.SOUTH);
 
         formCard.add(centerForm, BorderLayout.CENTER);
-        add(formCard, BorderLayout.NORTH);
+        stack.add(formCard);
+        stack.add(Box.createVerticalStrut(14));
 
         JPanel bottomGrid = new JPanel(new BorderLayout(16, 0));
         bottomGrid.setOpaque(false);
+        bottomGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel histCard = BankingTheme.card(new BorderLayout(0, 10));
-        JPanel histHead = new JPanel(new BorderLayout());
+        JPanel histHead = new JPanel(new BorderLayout(10, 4));
         histHead.setOpaque(false);
-        histHead.add(BankingTheme.sectionTitle(I18n.t("ledger.history")), BorderLayout.WEST);
-        JPanel filters = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        histHead.add(BankingTheme.sectionTitle(I18n.t("ledger.history")), BorderLayout.CENTER);
+        JPanel filters = new JPanel(new BankingTheme.WrapLayout(FlowLayout.RIGHT, 8, 2));
         filters.setOpaque(false);
         chkFilterAnt.setBackground(BankingTheme.CARD);
         chkFilterAnt.setForeground(BankingTheme.AMBER);
@@ -205,8 +209,10 @@ public final class LedgerPanel extends JPanel {
         salForm.add(btnAddSal);
         salCard.add(salForm, BorderLayout.SOUTH);
         bottomGrid.add(salCard, BorderLayout.EAST);
+        bottomGrid.setPreferredSize(new Dimension(600, 340));
 
-        add(bottomGrid, BorderLayout.CENTER);
+        stack.add(bottomGrid);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     private void submitTransaction() {

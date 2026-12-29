@@ -50,12 +50,14 @@ public final class VaultPanel extends JPanel {
 
     public VaultPanel(AppContext ctx) {
         this.ctx = ctx;
-        setLayout(new BorderLayout(0, 14));
+        setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
-        setBorder(new EmptyBorder(18, 24, 20, 24));
+
+        JPanel stack = BankingTheme.responsiveScrollStack(18, 24, 22, 24);
 
         // 1. HERO
         JPanel hero = BankingTheme.card(new BorderLayout(0, 12));
+        hero.setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel heroHead = new JPanel(new BorderLayout(12, 0));
         heroHead.setOpaque(false);
         JPanel hLeft = new JPanel(new GridLayout(2, 1, 0, 2));
@@ -63,7 +65,7 @@ public final class VaultPanel extends JPanel {
         hLeft.add(BankingTheme.kicker(I18n.t("goals.kicker")));
         hLeft.add(BankingTheme.mutedLabel(I18n.t("goals.subtitle")));
 
-        JPanel hBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel hBtns = new JPanel(new BankingTheme.WrapLayout(FlowLayout.RIGHT, 8, 2));
         hBtns.setOpaque(false);
         JButton btnNewPot = BankingTheme.primaryButton(I18n.t("goals.btn_new_acc"));
         btnNewPot.addActionListener(e -> openPotDialog(null));
@@ -90,14 +92,13 @@ public final class VaultPanel extends JPanel {
         footBar.add(globalBar, BorderLayout.NORTH);
         footBar.add(lblBarCaption, BorderLayout.SOUTH);
         hero.add(footBar, BorderLayout.SOUTH);
-        add(hero, BorderLayout.NORTH);
+        stack.add(hero);
+        stack.add(Box.createVerticalStrut(14));
 
         // 2. CENTRO
-        JPanel centerStack = new JPanel(new GridLayout(2, 1, 0, 14));
-        centerStack.setOpaque(false);
-
         JPanel topSplit = new JPanel(new GridLayout(1, 2, 14, 0));
         topSplit.setOpaque(false);
+        topSplit.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel potsCard = BankingTheme.card(new BorderLayout(0, 10));
         JPanel pHead = new JPanel(new BorderLayout(10, 0));
@@ -135,7 +136,9 @@ public final class VaultPanel extends JPanel {
                 }
             }
         });
-        potsCard.add(BankingTheme.cleanScroll(potsTable), BorderLayout.CENTER);
+        JScrollPane spPots = BankingTheme.cleanScroll(potsTable);
+        spPots.setPreferredSize(new Dimension(320, 230));
+        potsCard.add(spPots, BorderLayout.CENTER);
         topSplit.add(potsCard);
 
         JPanel goalsCard = BankingTheme.card(new BorderLayout(0, 8));
@@ -148,7 +151,7 @@ public final class VaultPanel extends JPanel {
         gText.add(lblGoalsTitle);
         gText.add(lblGoalsSummary);
 
-        JPanel gBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel gBtns = new JPanel(new BankingTheme.WrapLayout(FlowLayout.LEFT, 6, 3));
         gBtns.setOpaque(false);
         JButton btnNewGoal = BankingTheme.primaryButton(I18n.t("goals.btn_new_goal"));
         btnNewGoal.addActionListener(e -> openGoalDialog(getSelectedPot(), null));
@@ -171,14 +174,17 @@ public final class VaultPanel extends JPanel {
         goalsListPanel.setBorder(new EmptyBorder(0, 0, 0, 6));
         JScrollPane goalsScroll = new JScrollPane(goalsListPanel);
         goalsScroll.setBorder(null);
+        goalsScroll.setPreferredSize(new Dimension(320, 230));
         goalsScroll.getVerticalScrollBar().setUnitIncrement(14);
         BankingTheme.styleScrollPane(goalsScroll, BankingTheme.CARD);
         goalsCard.add(goalsScroll, BorderLayout.CENTER);
         topSplit.add(goalsCard);
 
-        centerStack.add(topSplit);
+        stack.add(topSplit);
+        stack.add(Box.createVerticalStrut(14));
 
         JPanel movesCard = BankingTheme.card(new BorderLayout(0, 10));
+        movesCard.setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel mHead = new JPanel(new BorderLayout());
         mHead.setOpaque(false);
         mHead.add(BankingTheme.sectionTitle(I18n.t("goals.history")), BorderLayout.WEST);
@@ -191,10 +197,12 @@ public final class VaultPanel extends JPanel {
         movesTable.getColumnModel().getColumn(0).setMinWidth(0);
         movesTable.getColumnModel().getColumn(0).setMaxWidth(0);
         movesTable.getColumnModel().getColumn(7).setCellRenderer(BankingTheme.rightMonoRenderer());
-        movesCard.add(BankingTheme.cleanScroll(movesTable), BorderLayout.CENTER);
-        centerStack.add(movesCard);
+        JScrollPane spMoves = BankingTheme.cleanScroll(movesTable);
+        spMoves.setPreferredSize(new Dimension(400, 210));
+        movesCard.add(spMoves, BorderLayout.CENTER);
+        stack.add(movesCard);
 
-        add(centerStack, BorderLayout.CENTER);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     private SavingsPot getSelectedPot() {

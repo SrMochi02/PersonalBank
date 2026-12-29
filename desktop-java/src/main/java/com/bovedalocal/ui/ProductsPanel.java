@@ -48,19 +48,21 @@ public final class ProductsPanel extends JPanel {
 
     public ProductsPanel(AppContext ctx) {
         this.ctx = ctx;
-        setLayout(new BorderLayout(0, 16));
+        setLayout(new BorderLayout());
         setBackground(BankingTheme.BG);
-        setBorder(new EmptyBorder(20, 26, 22, 26));
 
         String[] storeFilters = new String[SUPPORTED_STORES.length + 1];
         storeFilters[0] = I18n.t("prod.all_stores");
         System.arraycopy(SUPPORTED_STORES, 0, storeFilters, 1, SUPPORTED_STORES.length);
         cbFilterStore = BankingTheme.comboBox(storeFilters);
 
+        JPanel stack = BankingTheme.responsiveScrollStack(18, 24, 22, 24);
+
         JPanel formCard = BankingTheme.card(new BorderLayout(0, 12));
-        JPanel head = new JPanel(new BorderLayout());
+        formCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel head = new JPanel(new BorderLayout(10, 0));
         head.setOpaque(false);
-        head.add(lblFormTitle, BorderLayout.WEST);
+        head.add(lblFormTitle, BorderLayout.CENTER);
 
         JPanel csvBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         csvBtns.setOpaque(false);
@@ -93,13 +95,15 @@ public final class ProductsPanel extends JPanel {
         formActions.add(btnCancelEdit);
         formActions.add(btnSave);
         formCard.add(formActions, BorderLayout.SOUTH);
-        add(formCard, BorderLayout.NORTH);
+        stack.add(formCard);
+        stack.add(Box.createVerticalStrut(16));
 
         JPanel listCard = BankingTheme.card(new BorderLayout(0, 12));
-        JPanel searchBar = new JPanel(new BorderLayout());
+        listCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel searchBar = new JPanel(new BorderLayout(10, 6));
         searchBar.setOpaque(false);
 
-        JPanel leftSearch = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel leftSearch = new JPanel(new BankingTheme.WrapLayout(FlowLayout.LEFT, 8, 4));
         leftSearch.setOpaque(false);
         leftSearch.add(BankingTheme.mutedLabel(I18n.t("prod.search")));
         leftSearch.add(tfSearch);
@@ -110,7 +114,7 @@ public final class ProductsPanel extends JPanel {
         cbFilterStore.addActionListener(e -> refresh());
         leftSearch.add(btnSearch);
 
-        JPanel rightCrud = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel rightCrud = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
         rightCrud.setOpaque(false);
         JButton btnEdit = BankingTheme.amberButton(I18n.t("app.edit"));
         btnEdit.addActionListener(e -> startEditSelected());
@@ -119,27 +123,32 @@ public final class ProductsPanel extends JPanel {
         rightCrud.add(btnEdit);
         rightCrud.add(btnDelete);
 
-        searchBar.add(leftSearch, BorderLayout.WEST);
+        searchBar.add(leftSearch, BorderLayout.CENTER);
         searchBar.add(rightCrud, BorderLayout.EAST);
         listCard.add(searchBar, BorderLayout.NORTH);
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(BankingTheme.FONT_BOLD);
+        BankingTheme.styleTabbedPane(tabs);
 
         BankingTheme.styleTable(prodTable);
         prodTable.getColumnModel().getColumn(0).setMinWidth(0);
         prodTable.getColumnModel().getColumn(0).setMaxWidth(0);
         prodTable.getColumnModel().getColumn(6).setCellRenderer(BankingTheme.rightMonoRenderer());
-        tabs.addTab(I18n.t("prod.tab_crud"), BankingTheme.cleanScroll(prodTable));
+        JScrollPane spProd = BankingTheme.cleanScroll(prodTable);
+        spProd.setPreferredSize(new Dimension(400, 340));
+        tabs.addTab(I18n.t("prod.tab_crud"), spProd);
 
         BankingTheme.styleTable(compareTable);
         compareTable.getColumnModel().getColumn(3).setCellRenderer(BankingTheme.rightMonoRenderer());
         compareTable.getColumnModel().getColumn(4).setCellRenderer(BankingTheme.rightMonoRenderer());
         compareTable.getColumnModel().getColumn(5).setCellRenderer(BankingTheme.rightMonoRenderer());
-        tabs.addTab(I18n.t("prod.tab_compare"), BankingTheme.cleanScroll(compareTable));
+        JScrollPane spComp = BankingTheme.cleanScroll(compareTable);
+        spComp.setPreferredSize(new Dimension(400, 340));
+        tabs.addTab(I18n.t("prod.tab_compare"), spComp);
 
         listCard.add(tabs, BorderLayout.CENTER);
-        add(listCard, BorderLayout.CENTER);
+        stack.add(listCard);
+        add(BankingTheme.wrapResponsiveScroll(stack), BorderLayout.CENTER);
     }
 
     private void submitProduct() {
